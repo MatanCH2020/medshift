@@ -1,0 +1,12 @@
+* text=auto
+
+# Windows script hosts are strict about line endings — a .bat or .ps1 checked
+# out with LF can fail in ways that look like a broken installer.
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+
+*.py  text eol=lf
+*.js  text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.md  text eol=lf

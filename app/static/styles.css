@@ -1,0 +1,537 @@
+/* ==========================================================================
+   MedShift — design tokens
+   Hebrew-first: 16px base, 1.7 line-height, and no letter-spacing anywhere on
+   Hebrew text (it breaks letter shaping and hurts legibility).
+   Every directional rule uses logical properties, so the layout mirrors
+   correctly instead of being patched per direction.
+   ========================================================================== */
+
+:root {
+  /* type scale */
+  --t-xs:12.5px; --t-sm:14px; --t-md:15px; --t-base:16px;
+  --t-lg:18px; --t-xl:22px; --t-2xl:28px;
+  --lh:1.7; --lh-tight:1.35;
+
+  /* spacing rhythm, 4px based */
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --s6:32px;
+
+  --r-sm:6px; --r-md:10px; --r-lg:14px;
+
+  /* neutrals, cooled slightly toward the brand teal */
+  --bg:#eceff3; --panel:#fff; --sunk:#f4f6f9; --raise:#fff;
+  --ink:#0d1620; --muted:#4d5f70; --faint:#7b8b9a;
+  --line:#dae1e8; --rule:#bcc7d2;
+
+  --brand:#0d5966; --brand-ink:#fff; --brand-soft:#e2f0f2;
+
+  /* functional shift encoding — not decoration */
+  --morning:#9a6606; --evening:#1a56ad; --night:#4d2fb0;
+  --morning-bg:#fdf3e0; --evening-bg:#e8f0fc; --night-bg:#eeeafc;
+
+  /* semantics, independent of the shift hues */
+  --ok:#0a6338; --ok-bg:#e2f2e9;
+  --alert:#96201a; --alert-bg:#fae9e7;
+  --warn:#7a4e04; --warn-bg:#fcf2df;
+  --info:#0d4f8b; --info-bg:#e6f0fa;
+
+  --weekend:#eef1ec;
+  --shadow:0 1px 2px rgba(13,22,32,.07), 0 6px 18px rgba(13,22,32,.06);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg:#0a0f14; --panel:#131c24; --sunk:#0f171e; --raise:#1a2530;
+    --ink:#e9f0f6; --muted:#9db0c0; --faint:#6d8093;
+    --line:#233240; --rule:#33475a;
+    --brand:#3aa7b8; --brand-ink:#04171b; --brand-soft:#12313a;
+    --morning:#e6ad3c; --evening:#6ba5f5; --night:#ab8ef5;
+    --morning-bg:#2b2213; --evening-bg:#12253a; --night-bg:#231c40;
+    --ok:#5fd39a; --ok-bg:#0f2a1e;
+    --alert:#f5978d; --alert-bg:#2e1613;
+    --warn:#e8bd72; --warn-bg:#2b2111;
+    --info:#7ab3ee; --info-bg:#112538;
+    --weekend:#0e1712;
+    --shadow:0 1px 2px rgba(0,0,0,.5), 0 6px 20px rgba(0,0,0,.35);
+  }
+}
+:root[data-theme="dark"] {
+  --bg:#0a0f14; --panel:#131c24; --sunk:#0f171e; --raise:#1a2530;
+  --ink:#e9f0f6; --muted:#9db0c0; --faint:#6d8093;
+  --line:#233240; --rule:#33475a;
+  --brand:#3aa7b8; --brand-ink:#04171b; --brand-soft:#12313a;
+  --morning:#e6ad3c; --evening:#6ba5f5; --night:#ab8ef5;
+  --morning-bg:#2b2213; --evening-bg:#12253a; --night-bg:#231c40;
+  --ok:#5fd39a; --ok-bg:#0f2a1e;
+  --alert:#f5978d; --alert-bg:#2e1613;
+  --warn:#e8bd72; --warn-bg:#2b2111;
+  --info:#7ab3ee; --info-bg:#112538;
+  --weekend:#0e1712;
+}
+:root[data-theme="light"] {
+  --bg:#eceff3; --panel:#fff; --sunk:#f4f6f9; --raise:#fff;
+  --ink:#0d1620; --muted:#4d5f70; --faint:#7b8b9a;
+  --line:#dae1e8; --rule:#bcc7d2;
+  --brand:#0d5966; --brand-ink:#fff; --brand-soft:#e2f0f2;
+  --morning:#9a6606; --evening:#1a56ad; --night:#4d2fb0;
+  --morning-bg:#fdf3e0; --evening-bg:#e8f0fc; --night-bg:#eeeafc;
+  --ok:#0a6338; --ok-bg:#e2f2e9;
+  --alert:#96201a; --alert-bg:#fae9e7;
+  --warn:#7a4e04; --warn-bg:#fcf2df;
+  --info:#0d4f8b; --info-bg:#e6f0fa;
+  --weekend:#eef1ec;
+}
+
+/* ========================================================================== */
+
+* { box-sizing:border-box; margin:0; }
+html, body { height:100%; }
+body {
+  background:var(--bg); color:var(--ink); direction:rtl;
+  font-family:"Heebo","Assistant","Segoe UI","Noto Sans Hebrew",Arial,sans-serif;
+  font-size:var(--t-base); line-height:var(--lh);
+  letter-spacing:normal;              /* never tracked — Hebrew shaping breaks */
+  word-spacing:.02em;
+  -webkit-font-smoothing:antialiased;
+  display:flex; overflow:hidden;
+}
+button, input, select { font:inherit; color:inherit; letter-spacing:normal; }
+button { cursor:pointer; }
+:focus-visible { outline:2px solid var(--brand); outline-offset:2px; border-radius:var(--r-sm); }
+
+.icon { width:18px; height:18px; flex:0 0 auto; stroke-width:1.6; }
+.icon-sm { width:15px; height:15px; }
+
+/* numbers, phone numbers and dates keep their own direction inside RTL */
+.ltr { direction:ltr; unicode-bidi:isolate; display:inline-block; }
+.num { font-variant-numeric:tabular-nums; text-align:center; white-space:nowrap; }
+
+/* ---------- shell ---------- */
+.side {
+  width:232px; flex:0 0 232px; background:var(--panel);
+  border-inline-start:1px solid var(--line);
+  display:flex; flex-direction:column; padding:var(--s4) var(--s3); gap:var(--s1);
+}
+.brand { padding:var(--s2) var(--s3) var(--s5); }
+.brand h1 { font-size:var(--t-xl); font-weight:700; line-height:var(--lh-tight); }
+.brand small { color:var(--faint); font-size:var(--t-xs); }
+.nav { display:flex; flex-direction:column; gap:2px; }
+.nav button {
+  background:none; border:0; text-align:start; padding:11px var(--s3);
+  border-radius:var(--r-md); color:var(--muted); font-size:var(--t-md);
+  display:flex; align-items:center; gap:10px; transition:background .15s, color .15s;
+}
+.nav button:hover { background:var(--sunk); color:var(--ink); }
+.nav button.on { background:var(--brand); color:var(--brand-ink); font-weight:600; }
+.side-foot {
+  margin-block-start:auto; padding:var(--s3); font-size:var(--t-xs);
+  color:var(--faint); line-height:1.6; word-break:break-all;
+}
+
+.main { flex:1; display:flex; flex-direction:column; min-width:0; }
+.top {
+  flex:0 0 auto; background:var(--panel); border-bottom:1px solid var(--line);
+  display:flex; align-items:center; gap:var(--s2);
+  padding:var(--s3) var(--s5); flex-wrap:wrap;
+}
+.top .title { margin-inline-end:auto; }
+.top .title h2 { font-size:var(--t-lg); font-weight:650; line-height:var(--lh-tight); }
+.top .title p { font-size:var(--t-xs); color:var(--faint); }
+.body { flex:1; overflow:auto; padding:var(--s5); display:flex; flex-direction:column; min-height:0; }
+/* Reading views keep a comfortable measure but sit centred. Left at their
+   natural alignment they hugged the inline start and dumped all the leftover
+   width on the other side, which is what made a wide screen look lopsided.
+   The rota itself takes the full width — it is a grid, not prose. */
+.view { display:none; flex-direction:column; gap:var(--s4); width:100%; max-width:1600px; align-self:center; }
+.view.on { display:flex; }
+#view-rota { max-width:none; align-self:stretch; }
+
+/* The rota owns the vertical axis: the page chrome stays put and the grid
+   scrolls inside itself.
+   This is also what makes the sticky column headers work at all — a sticky
+   element is positioned against its nearest scrolling ancestor, and while
+   .grid-wrap merely declared overflow:auto without a bounded height it never
+   scrolled, so the real scrolling happened one level up and the headers slid
+   away the moment you moved down the month. */
+.body.grid-mode { overflow:hidden; }
+.body.grid-mode #view-rota.on { flex:1; min-height:0; }
+.body.grid-mode #view-rota > .card { flex:1; min-height:0; display:flex; flex-direction:column; }
+.body.grid-mode #view-rota > .card > header,
+.body.grid-mode #view-rota > .card > .legendbar { flex:0 0 auto; }
+.body.grid-mode #view-rota .grid-wrap { flex:1; min-height:0; overflow:auto; }
+
+/* ---------- controls ---------- */
+.btn {
+  border:1px solid var(--rule); background:var(--raise); color:var(--ink);
+  border-radius:var(--r-md); padding:9px var(--s4); font-size:var(--t-sm);
+  font-weight:500; display:inline-flex; align-items:center; gap:7px;
+  white-space:nowrap; min-height:40px; transition:border-color .15s, background .15s;
+}
+.btn:hover { border-color:var(--brand); background:var(--sunk); }
+.btn.primary { background:var(--brand); border-color:var(--brand); color:var(--brand-ink); font-weight:600; }
+.btn.primary:hover { filter:brightness(1.1); background:var(--brand); }
+.btn.ghost { border-color:transparent; background:transparent; color:var(--muted); }
+.btn.ghost:hover { background:var(--sunk); color:var(--ink); }
+.btn.danger { color:var(--alert); }
+.btn.danger:hover { border-color:var(--alert); background:var(--alert-bg); }
+.btn:disabled { opacity:.45; cursor:not-allowed; }
+.btn.sm { padding:5px 11px; font-size:var(--t-xs); min-height:32px; }
+.btn.icon-only { padding:9px; min-width:40px; justify-content:center; }
+
+input[type=text], input[type=date], input[type=number], input[type=month], select {
+  background:var(--raise); border:1px solid var(--rule); border-radius:var(--r-md);
+  padding:9px 11px; font-size:var(--t-sm); min-height:40px; min-width:0;
+}
+input:focus, select:focus { border-color:var(--brand); outline:none; }
+label.f { display:flex; flex-direction:column; gap:var(--s1); font-size:var(--t-xs); color:var(--muted); }
+
+/* segmented week / month switch */
+.seg { display:inline-flex; background:var(--sunk); border:1px solid var(--line);
+       border-radius:var(--r-md); padding:3px; gap:2px; }
+.seg button {
+  border:0; background:none; padding:6px 13px; border-radius:7px;
+  font-size:var(--t-sm); color:var(--muted); min-height:32px;
+}
+.seg button.on { background:var(--panel); color:var(--ink); font-weight:600; box-shadow:var(--shadow); }
+
+/* ---------- cards & KPIs ---------- */
+.card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--shadow); }
+.card > header {
+  padding:var(--s4) var(--s5); border-bottom:1px solid var(--line);
+  display:flex; align-items:center; gap:var(--s3); flex-wrap:wrap;
+}
+.card > header h3 { font-size:var(--t-base); font-weight:650; }
+.card > header .hint { font-size:var(--t-xs); color:var(--faint); line-height:1.5; }
+.card .pad { padding:var(--s5); }
+
+.kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(158px,1fr)); gap:1px;
+        background:var(--line); border:1px solid var(--line);
+        border-radius:var(--r-lg); overflow:hidden; }
+/* Kept tight on purpose: every pixel of chrome here is a pixel of rota the
+   manager cannot see without scrolling. */
+.kpi { background:var(--panel); padding:var(--s3) var(--s4); }
+.kpi .n { font-size:var(--t-xl); font-weight:650; font-variant-numeric:tabular-nums;
+          line-height:1.15; }
+.kpi .l { font-size:var(--t-xs); color:var(--muted); margin-block-start:2px; }
+.n.good { color:var(--ok); } .n.bad { color:var(--alert); }
+
+/* ---------- attention bar ---------- */
+.attention { display:flex; flex-wrap:wrap; gap:var(--s2); align-items:center; }
+.attention .lead { font-size:var(--t-sm); color:var(--muted); margin-inline-end:var(--s1); }
+.flag {
+  display:inline-flex; align-items:center; gap:7px; padding:7px 13px;
+  border-radius:99px; font-size:var(--t-sm); font-weight:600; border:1px solid transparent;
+}
+.flag.bad { background:var(--alert-bg); color:var(--alert); border-color:currentColor; }
+.flag.warn { background:var(--warn-bg); color:var(--warn); border-color:currentColor; }
+.flag.info { background:var(--info-bg); color:var(--info); border-color:currentColor; }
+.flag.ok { background:var(--ok-bg); color:var(--ok); border-color:currentColor; }
+button.flag:hover { filter:brightness(.96); }
+
+/* ---------- rota grid ---------- */
+.grid-wrap { overflow:auto; border-radius:0 0 var(--r-lg) var(--r-lg); }
+table.rota { width:100%; border-collapse:separate; border-spacing:0;
+             font-size:var(--t-md); background:var(--panel); }
+table.rota th, table.rota td { border-bottom:1px solid var(--line); padding:0; }
+
+table.rota thead th {
+  position:sticky; top:0; z-index:2; background:var(--sunk);
+  padding:var(--s3) var(--s4); font-size:var(--t-xs); font-weight:600;
+  color:var(--muted); text-align:start; border-bottom:1px solid var(--rule);
+  white-space:nowrap; line-height:1.4;
+}
+thead th .th-main { font-size:var(--t-sm); color:var(--ink); font-weight:650; display:block; }
+
+/* The day column and its header pin on the same axis. Previously only the
+   cells were pinned inline while the header was not, so the header slid away
+   under horizontal scroll and the date column looked severed. */
+table.rota th.corner, table.rota td.daycell {
+  position:sticky; inset-inline-start:0;
+  background:var(--panel); border-inline-end:1px solid var(--rule);
+}
+/* Pinned on both axes, so it must outrank the plain column headers — which
+   are themselves sticky. Selector is scoped to beat `table.rota thead th`. */
+table.rota thead th.corner { z-index:4; background:var(--sunk); }
+table.rota td.daycell { z-index:1; }
+
+td.daycell {
+  width:132px; padding:var(--s3) var(--s4); vertical-align:top; white-space:nowrap;
+  font-variant-numeric:tabular-nums; color:var(--muted);
+}
+td.daycell .dnum { color:var(--ink); font-weight:650; font-size:var(--t-lg); }
+td.daycell .dow { font-size:var(--t-sm); }
+tr.we td.daycell, tr.we td.slotcell { background:var(--weekend); }
+tr.we td.daycell .dnum { color:var(--evening); }
+
+td.slotcell {
+  padding:var(--s3); vertical-align:top;
+  border-inline-start:3px solid transparent; min-width:210px;
+}
+td.s-morning { border-inline-start-color:var(--morning); }
+td.s-evening { border-inline-start-color:var(--evening); }
+td.s-night   { border-inline-start-color:var(--night); }
+td.slotcell.over { background:var(--ok-bg); box-shadow:inset 0 0 0 2px var(--ok); }
+td.slotcell.jump { animation:flash 1.4s ease-out; }
+@keyframes flash { 0%,40% { background:var(--warn-bg); } 100% { background:transparent; } }
+
+/* Names sit side by side when the cell is wide enough and stack only when it
+   is not. Forcing a column made every row as tall as its busiest shift, so a
+   week needed twice the screen height it actually requires. */
+.slots { display:flex; flex-wrap:wrap; gap:var(--s2); align-items:flex-start; }
+
+.chip {
+  display:flex; align-items:center; gap:var(--s2);
+  flex:1 1 160px; min-width:0; max-width:100%;
+  padding:7px var(--s2) 7px var(--s3);
+  border-radius:var(--r-md); font-size:var(--t-sm); background:var(--sunk);
+  border:1px solid var(--line); user-select:none;
+  transition:border-color .15s, background .15s;
+}
+.chip .nm {
+  flex:1; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;
+  cursor:grab; padding-block:2px; line-height:1.4;
+}
+.chip .nm:active { cursor:grabbing; }
+.chip.sr .nm { font-weight:650; }
+.chip .star { color:var(--morning); flex:0 0 auto; }
+.chip.locked { border-color:var(--brand); background:var(--brand-soft); }
+.chip.conflict { border-color:var(--alert); background:var(--alert-bg); color:var(--alert); }
+.chip.dimmed { opacity:.28; }
+.chip.dragging { opacity:.4; }
+.chip .newdot {
+  width:7px; height:7px; border-radius:50%; background:var(--info); flex:0 0 auto;
+}
+
+/* The actions float above the chip instead of sitting in its layout.
+   Reserving their width cost ~54px of every chip — on a laptop that squeezed
+   the name down to a few characters and pushed a third name onto a second
+   line, making every row taller. Locked state stays visible as a small inline
+   badge, so nothing meaningful is hidden behind hover. */
+.chip { position:relative; }
+.chip .acts {
+  position:absolute; inset-inline-end:3px; top:50%; transform:translateY(-50%);
+  display:flex; gap:2px; opacity:0; pointer-events:none;
+  background:var(--sunk); border-radius:var(--r-sm);
+  box-shadow:-6px 0 6px -2px var(--sunk);
+  transition:opacity .15s;
+}
+.chip.locked .acts { background:var(--brand-soft); box-shadow:-6px 0 6px -2px var(--brand-soft); }
+.chip.conflict .acts { background:var(--alert-bg); box-shadow:-6px 0 6px -2px var(--alert-bg); }
+.chip:hover .acts, .chip:focus-within .acts { opacity:1; pointer-events:auto; }
+.chip .acts button {
+  border:0; background:none; border-radius:var(--r-sm);
+  width:28px; height:28px; display:inline-flex; align-items:center;
+  justify-content:center; color:var(--muted); transition:color .15s, background .15s;
+}
+.chip .acts button:hover { background:var(--panel); color:var(--ink); }
+.chip .acts .rm:hover { color:var(--alert); background:var(--alert-bg); }
+.chip .lockmark { color:var(--brand); flex:0 0 auto; }
+
+.slot-empty {
+  display:flex; align-items:center; justify-content:center; gap:7px;
+  border:1px dashed var(--rule); border-radius:var(--r-md);
+  padding:8px var(--s3); font-size:var(--t-sm); color:var(--faint);
+  background:transparent; min-height:40px; flex:1 1 130px; min-width:0;
+}
+.slot-empty:hover { border-color:var(--brand); color:var(--brand); background:var(--brand-soft); }
+.slot-empty.need { border-style:solid; border-color:var(--alert); color:var(--alert); background:var(--alert-bg); font-weight:600; }
+.cell-note { font-size:var(--t-xs); color:var(--alert); margin-block-start:var(--s2); font-weight:600; }
+
+/* ---------- data tables ---------- */
+table.data { width:100%; border-collapse:collapse; font-size:var(--t-md); }
+table.data th, table.data td {
+  padding:var(--s3) var(--s4); text-align:start; border-bottom:1px solid var(--line);
+}
+table.data tbody tr:last-child td { border-bottom:0; }
+table.data thead th {
+  background:var(--sunk); font-size:var(--t-xs); font-weight:600; color:var(--muted);
+  position:sticky; top:0; z-index:1;
+}
+table.data tbody tr:hover { background:var(--sunk); }
+.target { color:var(--faint); font-size:var(--t-sm); }
+.pill {
+  display:inline-block; padding:3px 11px; border-radius:99px;
+  font-size:var(--t-xs); font-weight:600;
+}
+.pill.ok { color:var(--ok); background:var(--ok-bg); }
+.pill.off { color:var(--alert); background:var(--alert-bg); }
+.pill.sr { color:var(--night); background:var(--night-bg); }
+.pill.inactive { color:var(--muted); background:var(--sunk); }
+/* Contact shortcuts read as links, so they get link affordance rather than
+   button chrome — but keep a full touch target. */
+a.btn.sm { text-decoration:none; min-width:34px; justify-content:center; padding:5px 8px; }
+a.btn.wa:hover { color:#128c7e; border-color:#128c7e; }
+
+.bar { height:7px; border-radius:4px; background:var(--sunk); overflow:hidden; min-width:70px; }
+.bar i { display:block; height:100%; background:var(--brand); }
+.bar i.over { background:var(--alert); }
+
+/* ---------- misc ---------- */
+.row { display:flex; gap:var(--s3); align-items:flex-end; flex-wrap:wrap; }
+.legend { display:flex; gap:var(--s4); font-size:var(--t-xs); color:var(--muted);
+          align-items:center; flex-wrap:wrap; }
+.legendbar { padding:var(--s2) var(--s5); border-bottom:1px solid var(--line);
+             background:var(--sunk); flex:0 0 auto; }
+.dot { width:10px; height:10px; border-radius:3px; display:inline-block;
+       margin-inline-end:6px; vertical-align:-1px; }
+.empty { padding:var(--s6); text-align:center; color:var(--faint); font-size:var(--t-sm); }
+
+.note { border-radius:var(--r-md); padding:var(--s3) var(--s4);
+        font-size:var(--t-sm); line-height:1.6; }
+.note.warn { background:var(--warn-bg); color:var(--warn); }
+.note.bad { background:var(--alert-bg); color:var(--alert); }
+.note.ok { background:var(--ok-bg); color:var(--ok); }
+.notes { display:flex; flex-direction:column; gap:var(--s2); }
+
+#toast {
+  position:fixed; inset-block-end:24px; inset-inline-start:50%;
+  transform:translateX(50%) translateY(20px);
+  background:var(--ink); color:var(--bg); padding:13px var(--s5);
+  border-radius:var(--r-md); font-size:var(--t-sm); opacity:0;
+  pointer-events:none; transition:.22s; z-index:60; max-width:80vw; box-shadow:var(--shadow);
+}
+#toast.on { opacity:1; transform:translateX(50%) translateY(0); }
+#toast.bad { background:var(--alert); color:#fff; }
+
+dialog {
+  border:1px solid var(--line); border-radius:var(--r-lg); background:var(--panel);
+  color:var(--ink); padding:0; box-shadow:0 24px 70px rgba(0,0,0,.3);
+  max-width:min(620px,92vw);
+}
+dialog::backdrop { background:rgba(6,12,18,.55); }
+dialog header { padding:var(--s4) var(--s5); border-bottom:1px solid var(--line);
+                font-weight:650; font-size:var(--t-base); }
+dialog .pad { padding:var(--s5); display:flex; flex-direction:column; gap:var(--s4); }
+dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
+                display:flex; gap:var(--s2); }
+.grid2 { display:grid; grid-template-columns:1fr 1fr; gap:var(--s4); }
+.grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s4); }
+
+#picker {
+  position:fixed; z-index:70; background:var(--panel); border:1px solid var(--rule);
+  border-radius:var(--r-md); box-shadow:0 14px 44px rgba(0,0,0,.25); padding:var(--s2);
+  max-height:340px; overflow:auto; min-width:250px; display:none;
+}
+#picker button {
+  display:flex; width:100%; text-align:start; border:0; background:none;
+  padding:9px var(--s3); border-radius:var(--r-sm); font-size:var(--t-sm);
+  gap:var(--s2); align-items:center; min-height:40px;
+}
+#picker button:hover { background:var(--sunk); }
+#picker button.blocked { color:var(--alert); }
+#picker .hd { padding:var(--s2) var(--s3); font-size:var(--t-xs); color:var(--faint); }
+
+.spin { display:inline-block; width:15px; height:15px; border:2px solid currentColor;
+        border-inline-start-color:transparent; border-radius:50%; animation:sp .7s linear infinite; }
+@keyframes sp { to { transform:rotate(360deg); } }
+
+/* ---------- print: the wall chart ---------- */
+@media print {
+  @page { size: A4 landscape; margin: 10mm; }
+  body { display:block; overflow:visible; background:#fff; color:#000; font-size:10pt; }
+  .side, .top, .kpis, .attention, .notes, .legendbar, #picker, #toast,
+  .card > header, .slot-empty, .chip .acts, .newdot { display:none !important; }
+  .body, .body.grid-mode { overflow:visible !important; padding:0; display:block; }
+  .view { display:none !important; }
+  .view.on, #view-rota.on { display:block !important; max-width:none; }
+  .card { border:0; box-shadow:none; }
+  .grid-wrap, .body.grid-mode #view-rota .grid-wrap { overflow:visible !important; max-height:none; }
+
+  table.rota { font-size:9pt; }
+  table.rota thead th { position:static; background:#fff; border-bottom:1.5pt solid #000; color:#000; }
+  table.rota th.corner, table.rota td.daycell { position:static; background:#fff; }
+  table.rota tr { page-break-inside:avoid; }
+  td.slotcell { border-inline-start:2pt solid #000 !important; }
+  .chip { background:#fff; border:0.5pt solid #999; padding:2pt 4pt; }
+  .chip.locked, .chip.conflict { background:#fff; }
+  .slots { gap:3pt; }
+  .cell-note { color:#000; }
+  tr.we td { background:#eee !important; }
+  /* Month and department belong on a printed page that leaves the building. */
+  #view-rota::before {
+    content:"MedShift · לוח תורנויות " attr(data-print-title);
+    display:block; font-size:13pt; font-weight:700; margin-bottom:6pt;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; }
+}
+/* Between a laptop and an ultrawide the grid stays a grid — it just gives up
+   fixed width where it can afford to, so two names still share a line and the
+   week keeps its short rows instead of tripling in height. */
+@media (max-width:1500px) {
+  .body { padding:var(--s4); }
+  table.rota td.daycell { width:98px; padding:var(--s2) var(--s3); }
+  table.rota td.daycell .dnum { font-size:var(--t-base); }
+  table.rota td.slotcell { min-width:170px; padding:var(--s2); }
+  /* Narrow enough that three names still share one line: a second line per
+     cell costs ~50px on every row, which is a whole extra day of scrolling
+     across a week. */
+  .chip { flex-basis:104px; font-size:var(--t-xs); padding:5px var(--s1) 5px var(--s2); }
+  .chip .acts button { width:26px; height:26px; }
+  .slot-empty { flex-basis:104px; min-height:34px; }
+  .away-cell { min-width:120px !important; }
+  /* Every pixel of chrome here is a pixel of rota. */
+  .kpis { grid-template-columns:repeat(auto-fit,minmax(118px,1fr)); }
+  .kpi { padding:var(--s2) var(--s3); }
+  .kpi .n { font-size:var(--t-lg); }
+  .legendbar { display:none; }
+  .card > header { padding:var(--s2) var(--s4); }
+  .view { gap:var(--s3); }
+}
+
+@media (max-width:1100px) {
+  .side { width:74px; flex-basis:74px; }
+  .brand small, .nav button span.lbl, .side-foot { display:none; }
+  .nav button { justify-content:center; }
+  .legendbar { display:none; }
+}
+
+/* Three shift columns plus a day column and an absence column need roughly
+   850px. Below that the grid would only ever show one column at a time behind
+   a horizontal scrollbar, so the day becomes a card and the shifts stack. No
+   second render path — the cells carry their own heading in data-label. */
+@media (max-width:900px) {
+  .body { padding:var(--s3); }
+  table.rota, table.rota tbody, table.rota tr, table.rota td { display:block; width:auto; }
+  table.rota thead { display:none; }
+
+  table.rota tr {
+    border:1px solid var(--line); border-radius:var(--r-lg);
+    margin-block-end:var(--s3); overflow:hidden; background:var(--panel);
+  }
+  table.rota tr.we { background:var(--weekend); }
+
+  table.rota td.daycell {
+    position:static; width:auto; z-index:auto;
+    display:flex; align-items:baseline; gap:var(--s2);
+    background:var(--sunk); border-inline-end:0;
+    border-bottom:1px solid var(--rule); padding:var(--s3) var(--s4);
+  }
+  table.rota td.daycell .dow { font-size:var(--t-sm); }
+
+  table.rota td.slotcell {
+    min-width:0; border-bottom:1px solid var(--line);
+    border-inline-start-width:4px; padding:var(--s3) var(--s4);
+  }
+  /* A narrow card has no room to sit two names next to each other. */
+  .slots { flex-direction:column; }
+  .chip, .slot-empty { flex:0 0 auto; width:100%; }
+  table.rota tr td.slotcell:last-child { border-bottom:0; }
+  table.rota td.slotcell::before {
+    content:attr(data-label); display:block;
+    font-size:var(--t-xs); font-weight:600; color:var(--muted);
+    margin-block-end:var(--s2);
+  }
+  table.rota td.away-cell { background:var(--sunk); }
+
+  /* Stacked cards are a normal document flow — hand scrolling back to the
+     page so the day cards are not trapped in a short inner viewport. */
+  .body.grid-mode { overflow:auto; }
+  .body.grid-mode #view-rota.on,
+  .body.grid-mode #view-rota > .card { flex:0 0 auto; min-height:0; display:block; }
+  .body.grid-mode #view-rota .grid-wrap { flex:none; overflow:visible; }
+
+  .card > header { gap:var(--s2); }
+  label.f[style*="auto"] { margin-inline-start:0 !important; width:100%; }
+}

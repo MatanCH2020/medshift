@@ -1,0 +1,20 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Local data — the schedule database and its backups never belong in git.
+# They contain staff names and phone numbers.
+.data/
+*.db
+*.db-journal
+backups/
+
+# Generated artefacts
+preview.html
+*.log

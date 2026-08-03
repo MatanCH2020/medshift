@@ -1,0 +1,7 @@
+# Runtime dependencies. The installer reads this file directly — the app runs
+# from its own directory and is never installed into site-packages, so there is
+# no build step to go wrong on a user's machine.
+ortools>=9.14
+fastapi>=0.115
+uvicorn>=0.34
+pyluach>=2.2
