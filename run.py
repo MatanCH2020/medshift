@@ -56,10 +56,13 @@ def main() -> None:
     from app import store
 
     store.init()
-    print(f"נתונים: {store.data_dir()}")
+    # English on the console: Windows terminals do not apply the bidirectional
+    # algorithm, so Hebrew status lines come out visually reversed. The
+    # application UI is Hebrew; these diagnostics are not.
+    print(f"Data:  {store.data_dir()}")
     if log_path:
-        print(f"יומן: {log_path}")
-    print(f"MedShift רץ על http://{HOST}:{PORT}")
+        print(f"Log:   {log_path}")
+    print(f"MedShift running at http://{HOST}:{PORT}")
 
     if os.environ.get("MEDSHIFT_NO_BROWSER") != "1":
         threading.Timer(1.2, lambda: webbrowser.open(f"http://{HOST}:{PORT}")).start()

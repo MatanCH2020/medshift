@@ -1,21 +1,28 @@
-﻿<#
-    MedShift — installer.
+<#
+    MedShift installer.
 
-    Run it two ways:
+    Two ways to run it:
 
       One line, on a machine that has nothing yet:
-        irm https://raw.githubusercontent.com/MatanCH2020/medshift/main/install.ps1 | iex
+        irm https://raw.githubusercontent.com/MatanCH2020/medshift/main/get.ps1 | iex
 
       Or double-click install.bat inside a copy of the repository.
 
     It installs whatever is missing (Python, Git), creates an isolated
     environment, and puts a shortcut on the desktop. Nothing is installed
     system-wide except the runtimes themselves.
+
+    Output is English on purpose. The Windows console does not apply the
+    bidirectional algorithm, so Hebrew comes out visually reversed and
+    unreadable. The application itself is fully Hebrew; only this terminal
+    output is not.
+
+    Kept ASCII with no byte-order mark, so the file is safe both to run
+    directly and to pipe into Invoke-Expression.
 #>
 
 param(
-    # Skips the "launch now?" question — for unattended installs and for
-    # testing, where a blocking prompt would hang the run.
+    # Skips the "launch now?" question - for unattended installs.
     [switch]$Silent,
     # Install somewhere other than %LOCALAPPDATA%\Programs\MedShift.
     [string]$Destination
@@ -23,7 +30,6 @@ param(
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 $Repo      = 'https://github.com/MatanCH2020/medshift.git'
 $AppName   = 'MedShift'
@@ -47,9 +53,9 @@ function Update-Path {
 
 function Install-With-Winget($id, $label) {
     if (-not (Test-Command winget)) {
-        throw "$label חסר, ו-winget אינו זמין במחשב הזה. התקן $label ידנית ונסה שוב."
+        throw "$label is missing and winget is not available on this machine. Install $label manually and run this again."
     }
-    Warn "$label לא נמצא — מתקין אוטומטית..."
+    Warn "$label not found - installing automatically..."
     winget install --id $id --exact --silent --accept-source-agreements --accept-package-agreements | Out-Null
     Update-Path
 }
@@ -75,74 +81,74 @@ function Get-Python {
 # ---------------------------------------------------------------- banner
 
 Say ""
-Say "  MedShift — התקנה" 'Cyan'
-Say "  ניהול ושיבוץ תורנויות" 'DarkGray'
+Say "  MedShift installer" 'Cyan'
+Say "  Shift scheduling for medical teams" 'DarkGray'
 Say "  ------------------------------------------------" 'DarkGray'
 
 # ---------------------------------------------------------------- python
 
-Step "בודק Python"
+Step "Checking Python"
 $python = Get-Python
 if (-not $python) {
     Install-With-Winget 'Python.Python.3.13' 'Python'
     $python = Get-Python
     if (-not $python) {
-        throw "Python הותקן אך לא נמצא ב-PATH. סגור את החלון, פתח חדש והרץ שוב."
+        throw "Python was installed but is not on PATH yet. Close this window, open a new one, and run the command again."
     }
 }
-Ok "נמצא: $python"
+Ok "Found: $python"
 
 # ---------------------------------------------------------------- source
 
-Step "מביא את קוד המקור"
+Step "Getting the source"
 $here = if ($PSScriptRoot) { $PSScriptRoot } else { $null }
 $fromRepo = $here -and (Test-Path (Join-Path $here 'pyproject.toml'))
 
 if ($fromRepo) {
     $InstallTo = $here
-    Ok "משתמש בעותק המקומי: $InstallTo"
+    Ok "Using the local copy: $InstallTo"
 } else {
     if (-not (Test-Command git)) { Install-With-Winget 'Git.Git' 'Git' }
     if (Test-Path (Join-Path $InstallTo '.git')) {
-        Ok "מעדכן התקנה קיימת ב-$InstallTo"
+        Ok "Updating the existing install at $InstallTo"
         git -C $InstallTo pull --ff-only | Out-Null
     } else {
         New-Item -ItemType Directory -Force -Path (Split-Path $InstallTo) | Out-Null
-        Ok "מוריד ל-$InstallTo"
+        Ok "Downloading to $InstallTo"
         git clone --depth 1 $Repo $InstallTo | Out-Null
     }
 }
 
 # ---------------------------------------------------------------- venv
 
-Step "מכין סביבה מבודדת"
+Step "Preparing an isolated environment"
 $venv = Join-Path $InstallTo '.venv'
 $venvPython = Join-Path $venv 'Scripts\python.exe'
 if (-not (Test-Path $venvPython)) {
     & $python -m venv $venv
 }
-Ok "מוכן"
+Ok "Ready"
 
-Step "מתקין תלויות (עשוי לקחת דקה)"
+Step "Installing dependencies (this can take a minute)"
 & $venvPython -m pip install --quiet --upgrade pip
 # Dependencies only. The application runs from this folder rather than being
 # built and installed as a package, so there is no wheel build to fail on a
 # machine we have never seen.
 & $venvPython -m pip install --quiet -r (Join-Path $InstallTo 'requirements.txt')
-if ($LASTEXITCODE -ne 0) { throw "התקנת התלויות נכשלה." }
-Ok "הותקנו: ortools, fastapi, uvicorn, pyluach"
+if ($LASTEXITCODE -ne 0) { throw "Installing dependencies failed." }
+Ok "Installed: ortools, fastapi, uvicorn, pyluach"
 
-Step "בודק שהמערכת עולה"
-& $venvPython -c "import ortools.sat.python.cp_model, fastapi, uvicorn, pyluach; print('ok')" | Out-Null
-if ($LASTEXITCODE -ne 0) { throw "התלויות הותקנו אך אינן נטענות. נסה להריץ את ההתקנה שוב." }
-Ok "כל הרכיבים נטענים"
+Step "Verifying the components load"
+& $venvPython -c "import ortools.sat.python.cp_model, fastapi, uvicorn, pyluach" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw "Dependencies installed but do not import. Try running the installer again." }
+Ok "All components load"
 
 # ---------------------------------------------------------------- launcher
 
-Step "יוצר קיצור דרך"
-# Straight to pythonw.exe, which is the console-less interpreter. An
-# intermediate .vbs launcher only adds a file that Windows Script Host refuses
-# to run if it happens to carry a byte-order mark.
+Step "Creating the shortcut"
+# Straight to pythonw.exe, the console-less interpreter. An intermediate .vbs
+# launcher only adds a file that Windows Script Host refuses to run if it
+# happens to carry a byte-order mark.
 $launcher = Join-Path $venv 'Scripts\pythonw.exe'
 $entry = Join-Path $InstallTo 'run.py'
 
@@ -153,31 +159,36 @@ foreach ($folder in @([Environment]::GetFolderPath('Desktop'),
     $lnk.TargetPath       = $launcher
     $lnk.Arguments        = """$entry"""
     $lnk.WorkingDirectory = $InstallTo
-    $lnk.Description      = 'MedShift — ניהול תורנויות'
+    $lnk.Description      = 'MedShift - shift scheduling'
     $lnk.IconLocation     = "$launcher,0"
     $lnk.Save()
 }
-Ok "קיצור דרך נוצר בשולחן העבודה ובתפריט התחל"
+Ok "Shortcut created on the desktop and in the Start menu"
 
 # ---------------------------------------------------------------- done
 
 $dataDir = Join-Path $env:APPDATA 'MedShift'
 Say ""
 Say "  ------------------------------------------------" 'DarkGray'
-Say "  ההתקנה הושלמה" 'Green'
+Say "  Installation complete" 'Green'
 Say ""
-Say "  הפעלה : קיצור הדרך «MedShift» בשולחן העבודה" 'White'
-Say "  נתונים: $dataDir" 'DarkGray'
-Say "  גיבוי  : $dataDir\backups (אוטומטי בכל הפעלה)" 'DarkGray'
+Say "  Start   : the 'MedShift' shortcut on your desktop" 'White'
+Say "  Data    : $dataDir" 'DarkGray'
+Say "  Backups : $dataDir\backups (automatic on every start)" 'DarkGray'
+Say "  Log     : $dataDir\medshift.log" 'DarkGray'
+Say ""
+Say "  The application itself is in Hebrew. Only this installer is in" 'DarkGray'
+Say "  English, because the Windows console renders Hebrew reversed." 'DarkGray'
 Say ""
 
 if ($Silent) { return }
 
 # A host with no console to read from must not turn a finished install into an
 # error on the very last line.
-try { $answer = Read-Host "  להפעיל את MedShift עכשיו? [Y/n]" }
+try { $answer = Read-Host "  Start MedShift now? [Y/n]" }
 catch { return }
-if ($answer -eq '' -or $answer -match '^[YyJj]') {
+
+if ($answer -eq '' -or $answer -match '^[Yy]') {
     Start-Process -FilePath $launcher -ArgumentList """$entry""" -WorkingDirectory $InstallTo
-    Say "  נפתח בדפדפן..." 'Green'
+    Say "  Opening in your browser..." 'Green'
 }
