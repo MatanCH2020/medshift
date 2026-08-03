@@ -13,7 +13,7 @@
 פתח **PowerShell** והדבק:
 
 ```powershell
-irm https://raw.githubusercontent.com/MatanCH2020/medshift/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/MatanCH2020/medshift/main/get.ps1 | iex
 ```
 
 ### אפשרות ב׳ — הורדה ולחיצה כפולה
