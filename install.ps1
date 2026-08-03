@@ -173,7 +173,10 @@ Say ""
 
 if ($Silent) { return }
 
-$answer = Read-Host "  להפעיל את MedShift עכשיו? [Y/n]"
+# A host with no console to read from must not turn a finished install into an
+# error on the very last line.
+try { $answer = Read-Host "  להפעיל את MedShift עכשיו? [Y/n]" }
+catch { return }
 if ($answer -eq '' -or $answer -match '^[YyJj]') {
     Start-Process -FilePath $launcher -ArgumentList """$entry""" -WorkingDirectory $InstallTo
     Say "  נפתח בדפדפן..." 'Green'
