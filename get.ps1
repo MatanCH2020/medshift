@@ -6,7 +6,7 @@
 #   irm .../get.ps1 | iex
 #
 # Invoke-RestMethod keeps a BOM at the head of the string it returns, and a BOM
-# sitting in front of the first token stops PowerShell recognising that token —
+# sitting in front of the first token stops PowerShell recognising that token:
 # a leading block comment stops being a comment and the parse fails before a
 # single line runs.
 #
