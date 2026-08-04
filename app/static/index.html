@@ -70,13 +70,16 @@
     <h1>MedShift</h1>
     <small>ניהול תורנויות</small>
   </div>
+  <!-- Below 1100px the labels are hidden and these become icon-only. An icon
+       with no accessible name is unusable by a screen reader and unguessable
+       by everyone else, so the name is carried on the button itself. -->
   <nav class="nav" id="nav">
-    <button data-view="rota" class="on"><svg class="icon"><use href="#ic-calendar"/></svg><span class="lbl">לוח תורנויות</span></button>
-    <button data-view="doctors"><svg class="icon"><use href="#ic-users"/></svg><span class="lbl">רופאים</span></button>
-    <button data-view="absence"><svg class="icon"><use href="#ic-away"/></svg><span class="lbl">היעדרויות</span></button>
-    <button data-view="rules"><svg class="icon"><use href="#ic-lock"/></svg><span class="lbl">כללים קבועים</span></button>
-    <button data-view="fair"><svg class="icon"><use href="#ic-chart"/></svg><span class="lbl">חלוקת עומסים</span></button>
-    <button data-view="settings"><svg class="icon"><use href="#ic-settings"/></svg><span class="lbl">הגדרות</span></button>
+    <button data-view="rota" class="on" title="לוח תורנויות" aria-label="לוח תורנויות"><svg class="icon"><use href="#ic-calendar"/></svg><span class="lbl">לוח תורנויות</span></button>
+    <button data-view="doctors" title="רופאים" aria-label="רופאים"><svg class="icon"><use href="#ic-users"/></svg><span class="lbl">רופאים</span></button>
+    <button data-view="absence" title="היעדרויות" aria-label="היעדרויות"><svg class="icon"><use href="#ic-away"/></svg><span class="lbl">היעדרויות</span></button>
+    <button data-view="rules" title="כללים קבועים" aria-label="כללים קבועים"><svg class="icon"><use href="#ic-lock"/></svg><span class="lbl">כללים קבועים</span></button>
+    <button data-view="fair" title="חלוקת עומסים" aria-label="חלוקת עומסים"><svg class="icon"><use href="#ic-chart"/></svg><span class="lbl">חלוקת עומסים</span></button>
+    <button data-view="settings" title="הגדרות" aria-label="הגדרות"><svg class="icon"><use href="#ic-settings"/></svg><span class="lbl">הגדרות</span></button>
   </nav>
   <div class="side-foot" id="dbinfo">—</div>
 </aside>
@@ -87,10 +90,17 @@
       <h2 id="viewTitle">לוח תורנויות</h2>
       <p id="monthLabel">—</p>
     </div>
-    <input type="month" id="month" value="2026-08" aria-label="חודש">
+    <!-- Moving to next month is the most routine thing a rota manager does, and
+         it used to mean opening the browser's month picker every time. -->
+    <div class="monthnav" id="monthNav">
+      <button class="btn icon-only sm" id="btnPrevMonth" aria-label="חודש קודם" title="חודש קודם"><svg class="icon icon-sm"><use href="#ic-prev"/></svg></button>
+      <input type="month" id="month" aria-label="חודש">
+      <button class="btn icon-only sm" id="btnNextMonth" aria-label="חודש הבא" title="חודש הבא"><svg class="icon icon-sm"><use href="#ic-next"/></svg></button>
+    </div>
     <button class="btn" id="btnBuild"><svg class="icon icon-sm"><use href="#ic-calendar"/></svg> בנה חודש</button>
     <button class="btn primary" id="btnSolve"><svg class="icon icon-sm"><use href="#ic-zap"/></svg> שבץ אוטומטית</button>
     <button class="btn" id="btnUndo" disabled><svg class="icon icon-sm"><use href="#ic-undo"/></svg> בטל</button>
+    <button class="btn" id="btnShare"><svg class="icon icon-sm"><use href="#ic-whatsapp"/></svg> שתף</button>
     <button class="btn" id="btnPrint"><svg class="icon icon-sm"><use href="#ic-print"/></svg> הדפס</button>
     <button class="btn ghost" id="btnClear">נקה שיבוצים</button>
   </header>
@@ -100,14 +110,16 @@
     <!-- ---------- ROTA ---------- -->
     <section class="view on" id="view-rota">
       <div class="kpis" id="kpis"></div>
-      <div class="attention" id="attention"></div>
+      <div class="attention" id="attention" role="status" aria-live="polite"></div>
       <div class="notes" id="notes"></div>
 
       <div class="card">
         <header>
-          <div class="seg" id="scopeSeg">
-            <button data-scope="week" class="on">שבוע</button>
-            <button data-scope="month">כל החודש</button>
+          <!-- The counts are the point: without them the two options look
+               interchangeable, and the switch reads as doing nothing. -->
+          <div class="seg" id="scopeSeg" role="group" aria-label="טווח תצוגה">
+            <button data-scope="week" class="on" aria-pressed="true">שבוע <span class="seg-n" id="segWeekN"></span></button>
+            <button data-scope="month" aria-pressed="false">כל החודש <span class="seg-n" id="segMonthN"></span></button>
           </div>
           <div id="weekNav" style="display:flex;align-items:center;gap:8px">
             <button class="btn icon-only sm" id="btnPrevWeek" aria-label="שבוע קודם"><svg class="icon icon-sm"><use href="#ic-prev"/></svg></button>
@@ -268,7 +280,7 @@
 </main>
 
 <div id="picker"></div>
-<div id="toast"></div>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="dlgDoctor">
   <form method="dialog">
@@ -277,7 +289,14 @@
       <div class="grid2">
         <label class="f">שם מלא <input type="text" id="dName" required></label>
         <label class="f">התמחות <input type="text" id="dSpec"></label>
-        <label class="f">טלפון <input type="text" id="dPhone" placeholder="+972501234567" dir="ltr"></label>
+        <!-- Israeli numbers only. The pattern accepts the ways people actually
+             type them (054-1234567, +972 54 123 4567, 03 1234567); the script
+             stores one canonical form and derives the WhatsApp number from it. -->
+        <label class="f">טלפון
+          <input type="tel" id="dPhone" placeholder="054-1234567" dir="ltr"
+                 inputmode="tel" autocomplete="tel"
+                 pattern="\s*(?:(?:\+?972|0072)[\-.\s]?|0)(?:5\d|7\d|[23489])[\-.\s]?\d{3}[\-.\s]?\d{4}\s*"
+                 title="מספר ישראלי בלבד — לדוגמה 054-1234567 או 03-1234567"></label>
         <label class="f">אימייל <input type="text" id="dEmail" dir="ltr"></label>
         <label class="f">דרגה
           <select id="dSeniority"><option value="junior">זוטר</option><option value="senior">בכיר</option></select></label>
@@ -293,6 +312,47 @@
     </div>
     <footer>
       <button class="btn primary" value="save">שמור</button>
+      <button class="btn ghost" value="cancel">ביטול</button>
+    </footer>
+  </form>
+</dialog>
+
+<dialog id="dlgShare">
+  <form method="dialog">
+    <header id="shareHeader">שיתוף הסידור</header>
+    <div class="pad">
+      <div class="row" style="gap:var(--s2)">
+        <button type="button" class="btn" id="btnCopyAll">
+          <svg class="icon icon-sm"><use href="#ic-save"/></svg> העתק את כל הסידור</button>
+        <button type="button" class="btn" id="btnWaAll">
+          <svg class="icon icon-sm"><use href="#ic-whatsapp"/></svg> שלח לקבוצה בוואטסאפ</button>
+      </div>
+      <p class="hint" style="font-size:12.5px;color:var(--faint);margin:0">
+        וואטסאפ מאפשר למלא מראש טקסט בלבד. הסידור נשלח כהודעה — לא כקובץ.</p>
+      <div class="scrollbox"><table class="data" id="shareTable"></table></div>
+    </div>
+    <footer><button class="btn ghost" value="cancel">סגור</button></footer>
+  </form>
+</dialog>
+
+<dialog id="dlgShift">
+  <form method="dialog">
+    <header id="shHeader">משמרת</header>
+    <div class="pad">
+      <div class="grid2">
+        <label class="f">שעת התחלה <span id="shStartWrap"></span></label>
+        <label class="f">שעת סיום <span id="shEndWrap"></span></label>
+        <label class="f">רופאים נדרשים <input type="number" id="shDocs" min="0" max="12"></label>
+        <label class="f">מתוכם בכירים <input type="number" id="shSeniors" min="0" max="12"></label>
+      </div>
+      <p class="hint" style="font-size:12.5px;color:var(--faint)">
+        השעות חלות על היום הזה בלבד — שאר החודש נשאר לפי «שעות המשמרות» בהגדרות.
+        <span id="shDefaultNote"></span></p>
+      <div id="shLen" class="note ok" style="background:var(--info-bg);color:var(--info)"></div>
+    </div>
+    <footer>
+      <button class="btn primary" value="save">שמור</button>
+      <button class="btn" value="reset" id="shReset">החזר לשעות ברירת המחדל</button>
       <button class="btn ghost" value="cancel">ביטול</button>
     </footer>
   </form>

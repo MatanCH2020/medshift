@@ -126,6 +126,7 @@ button { cursor:pointer; }
   margin-block-start:auto; padding:var(--s3); font-size:var(--t-xs);
   color:var(--faint); line-height:1.6; word-break:break-all;
 }
+.side-foot .ver { color:var(--muted); font-weight:600; margin-block-end:2px; word-break:normal; }
 
 .main { flex:1; display:flex; flex-direction:column; min-width:0; }
 .top {
@@ -184,14 +185,22 @@ input[type=text], input[type=date], input[type=number], input[type=month], selec
 input:focus, select:focus { border-color:var(--brand); outline:none; }
 label.f { display:flex; flex-direction:column; gap:var(--s1); font-size:var(--t-xs); color:var(--muted); }
 
+.monthnav { display:flex; align-items:center; gap:var(--s1); }
+.monthnav input[type=month] { min-width:150px; }
+
 /* segmented week / month switch */
 .seg { display:inline-flex; background:var(--sunk); border:1px solid var(--line);
        border-radius:var(--r-md); padding:3px; gap:2px; }
 .seg button {
   border:0; background:none; padding:6px 13px; border-radius:7px;
   font-size:var(--t-sm); color:var(--muted); min-height:32px;
+  display:inline-flex; align-items:baseline; gap:5px;
 }
 .seg button.on { background:var(--panel); color:var(--ink); font-weight:600; box-shadow:var(--shadow); }
+/* The day count rides along quietly — it is orientation, not a second label. */
+.seg .seg-n { font-size:var(--t-xs); color:var(--faint); font-weight:400;
+              font-variant-numeric:tabular-nums; }
+.seg button.on .seg-n { color:var(--muted); }
 
 /* ---------- cards & KPIs ---------- */
 .card { background:var(--panel); border:1px solid var(--line); border-radius:var(--r-lg); box-shadow:var(--shadow); }
@@ -253,19 +262,56 @@ table.rota th.corner, table.rota td.daycell {
 table.rota thead th.corner { z-index:4; background:var(--sunk); }
 table.rota td.daycell { z-index:1; }
 
+/* Centred rather than moved to the other edge. This column is the anchor the
+   eye returns to and it is pinned for horizontal scrolling, so relocating it
+   would break the pin; centring removes the crowding against the corner
+   without paying that price. */
 td.daycell {
-  width:132px; padding:var(--s3) var(--s4); vertical-align:top; white-space:nowrap;
-  font-variant-numeric:tabular-nums; color:var(--muted);
+  width:132px; padding:var(--s3) var(--s4); vertical-align:middle; white-space:nowrap;
+  font-variant-numeric:tabular-nums; color:var(--muted); text-align:center;
 }
 td.daycell .dnum { color:var(--ink); font-weight:650; font-size:var(--t-lg); }
 td.daycell .dow { font-size:var(--t-sm); }
+/* A holiday changes who may be asked to work, so it has to read as a fact
+   about the day, not as a caption. It had no styling at all. */
+td.daycell .hol {
+  display:inline-block; margin-block-start:3px; padding:1px 8px;
+  border-radius:99px; font-size:var(--t-xs); font-weight:600;
+  background:var(--warn-bg); color:var(--warn); white-space:normal; line-height:1.45;
+}
 tr.we td.daycell, tr.we td.slotcell { background:var(--weekend); }
 tr.we td.daycell .dnum { color:var(--evening); }
 
 td.slotcell {
-  padding:var(--s3); vertical-align:top;
+  padding:var(--s3); vertical-align:top; position:relative;
   border-inline-start:3px solid transparent; min-width:210px;
 }
+/* Edit and cancel this one shift. Kept out of the way until the cell is
+   touched — these are rare actions, and 186 always-visible buttons would read
+   as clutter and invite mistakes. Positioned, so showing them never moves the
+   row. */
+.cell-acts {
+  position:absolute; inset-block-start:2px; inset-inline-end:2px;
+  display:flex; gap:2px; opacity:0; pointer-events:none; transition:opacity .15s;
+}
+td.slotcell:hover .cell-acts, td.slotcell:focus-within .cell-acts { opacity:1; pointer-events:auto; }
+.cell-x {
+  width:24px; height:24px; display:inline-flex; align-items:center;
+  justify-content:center; border:0; border-radius:var(--r-sm);
+  background:var(--panel); color:var(--faint);
+  box-shadow:var(--shadow); transition:color .15s, background .15s;
+}
+.cell-x:hover { color:var(--ink); background:var(--sunk); }
+.cell-x[data-act="shift-del"]:hover { color:var(--alert); background:var(--alert-bg); }
+
+/* This day's hours differ from the type's — stated in the cell, because the
+   column heading is now telling only part of the truth. */
+.cell-time {
+  display:inline-block; margin-block-end:var(--s2); padding:1px 8px;
+  border-radius:99px; background:var(--info-bg); color:var(--info);
+  font-size:var(--t-xs); font-weight:600; font-variant-numeric:tabular-nums;
+}
+.slot-empty.add-shift { border-style:dashed; width:100%; flex:1 1 auto; }
 td.s-morning { border-inline-start-color:var(--morning); }
 td.s-evening { border-inline-start-color:var(--evening); }
 td.s-night   { border-inline-start-color:var(--night); }
@@ -332,9 +378,50 @@ td.slotcell.jump { animation:flash 1.4s ease-out; }
   padding:8px var(--s3); font-size:var(--t-sm); color:var(--faint);
   background:transparent; min-height:40px; flex:1 1 130px; min-width:0;
 }
+/* A staffed shift still offers "add", but it is an afterthought, not news.
+   Given an equal share of the row it wrapped onto its own line in almost every
+   cell — a full extra line on all 93 shifts, which is most of the reason a day
+   was 100px tall. A real gap ("חסר רופא") keeps the full-width treatment. */
+.slot-empty:not(.need) { flex:0 0 auto; min-height:30px; padding:4px var(--s2); }
 .slot-empty:hover { border-color:var(--brand); color:var(--brand); background:var(--brand-soft); }
 .slot-empty.need { border-style:solid; border-color:var(--alert); color:var(--alert); background:var(--alert-bg); font-weight:600; }
 .cell-note { font-size:var(--t-xs); color:var(--alert); margin-block-start:var(--s2); font-weight:600; }
+
+/* ---------- month scope: the overview density ----------
+   Same markup, same behaviour — names still drag, lock and delete. Only the
+   spending of vertical space changes: chips size to their text instead of
+   claiming an equal share of the cell, so three doctors share one line and a
+   day costs roughly half the height it does in the week view. */
+table.rota.compact td.daycell { padding-block:5px; white-space:nowrap; }
+table.rota.compact td.daycell .dnum { font-size:var(--t-sm); }
+table.rota.compact td.daycell .dow {
+  font-size:var(--t-xs); display:inline; margin-inline-start:5px; color:var(--faint);
+}
+table.rota.compact td.daycell .hol { font-size:var(--t-xs); }
+table.rota.compact td.slotcell { padding:5px var(--s2); }
+table.rota.compact .slots { gap:5px; }
+table.rota.compact .chip {
+  flex:0 1 auto; padding:2px var(--s2); font-size:var(--t-xs);
+  gap:5px; border-radius:var(--r-sm);
+}
+table.rota.compact .chip .nm { padding-block:0; line-height:1.5; }
+/* Lock and remove stay reachable here too — a view you can only look at would
+   send the manager back to the week for every small fix. The chip is too small
+   to host them inside, so on hover they float just past its edge and the chip
+   rises above its neighbours. Nothing in the row moves: the panel is
+   positioned, so the layout is identical hovered or not. */
+table.rota.compact .chip:hover, table.rota.compact .chip:focus-within { z-index:3; }
+table.rota.compact .chip .acts {
+  inset-inline-end:-4px; box-shadow:0 2px 10px rgba(0,0,0,.28);
+  border:1px solid var(--line);
+}
+table.rota.compact .chip .acts button { width:24px; height:24px; }
+table.rota.compact .chip .newdot { width:5px; height:5px; }
+table.rota.compact .slot-empty {
+  min-height:22px; padding:1px var(--s2); font-size:var(--t-xs);
+}
+table.rota.compact .slot-empty:not(.need) { min-height:20px; }
+table.rota.compact .cell-note { margin-block-start:3px; font-size:var(--t-xs); }
 
 /* ---------- data tables ---------- */
 table.data { width:100%; border-collapse:collapse; font-size:var(--t-md); }
@@ -403,6 +490,11 @@ dialog header { padding:var(--s4) var(--s5); border-bottom:1px solid var(--line)
 dialog .pad { padding:var(--s5); display:flex; flex-direction:column; gap:var(--s4); }
 dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
                 display:flex; gap:var(--s2); }
+/* A department of forty does not fit in a dialog — the roster scrolls while
+   the group actions and the close button stay put. */
+.scrollbox { max-height:46vh; overflow:auto; border:1px solid var(--line); border-radius:var(--r-md); }
+.scrollbox table.data thead th { position:sticky; top:0; z-index:1; }
+
 .grid2 { display:grid; grid-template-columns:1fr 1fr; gap:var(--s4); }
 .grid3 { display:grid; grid-template-columns:repeat(3,1fr); gap:var(--s4); }
 
@@ -429,7 +521,7 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
   @page { size: A4 landscape; margin: 10mm; }
   body { display:block; overflow:visible; background:#fff; color:#000; font-size:10pt; }
   .side, .top, .kpis, .attention, .notes, .legendbar, #picker, #toast,
-  .card > header, .slot-empty, .chip .acts, .newdot { display:none !important; }
+  .card > header, .slot-empty, .chip .acts, .newdot, .cell-acts { display:none !important; }
   .body, .body.grid-mode { overflow:visible !important; padding:0; display:block; }
   .view { display:none !important; }
   .view.on, #view-rota.on { display:block !important; max-width:none; }
@@ -445,6 +537,18 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
   .chip.locked, .chip.conflict { background:#fff; }
   .slots { gap:3pt; }
   .cell-note { color:#000; }
+
+  /* Printing forces the month scope, which also turns on the compact screen
+     density. Paper has its own budget, so the compact sizes are neutralised
+     here and the printed sheet looks the same whichever scope is on screen. */
+  table.rota.compact .chip { padding:2pt 4pt; font-size:9pt; gap:4pt; }
+  table.rota.compact td.daycell,
+  table.rota.compact td.slotcell { padding:3pt 5pt; }
+  table.rota.compact td.daycell .dnum { font-size:10pt; }
+  table.rota.compact td.daycell .dow { font-size:8.5pt; display:inline; }
+  table.rota.compact .slots { gap:3pt; }
+  /* Names must not be clipped on paper — there is no hover to reveal the rest. */
+  .chip .nm { overflow:visible; text-overflow:clip; white-space:normal; }
   tr.we td { background:#eee !important; }
   /* Month and department belong on a printed page that leaves the building. */
   #view-rota::before {
@@ -459,7 +563,7 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
 /* Between a laptop and an ultrawide the grid stays a grid — it just gives up
    fixed width where it can afford to, so two names still share a line and the
    week keeps its short rows instead of tripling in height. */
-@media (max-width:1500px) {
+@media screen and (max-width:1500px) {
   .body { padding:var(--s4); }
   table.rota td.daycell { width:98px; padding:var(--s2) var(--s3); }
   table.rota td.daycell .dnum { font-size:var(--t-base); }
@@ -480,18 +584,24 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
   .view { gap:var(--s3); }
 }
 
-@media (max-width:1100px) {
+@media screen and (max-width:1100px) {
   .side { width:74px; flex-basis:74px; }
-  .brand small, .nav button span.lbl, .side-foot { display:none; }
+  .brand small, .nav button span.lbl { display:none; }
   .nav button { justify-content:center; }
   .legendbar { display:none; }
+  /* The data path has nowhere to go in 74px, but the version stays — it is the
+     one thing a support call needs read out, and hiding the whole footer here
+     would remove it exactly where the window is small enough to be a laptop. */
+  .side-foot { padding:var(--s2) 0; text-align:center; }
+  .side-foot div:not(.ver) { display:none; }
+  .side-foot .ver { font-size:11px; }
 }
 
 /* Three shift columns plus a day column and an absence column need roughly
    850px. Below that the grid would only ever show one column at a time behind
    a horizontal scrollbar, so the day becomes a card and the shifts stack. No
    second render path — the cells carry their own heading in data-label. */
-@media (max-width:900px) {
+@media screen and (max-width:900px) {
   .body { padding:var(--s3); }
   table.rota, table.rota tbody, table.rota tr, table.rota td { display:block; width:auto; }
   table.rota thead { display:none; }
@@ -517,12 +627,28 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
   /* A narrow card has no room to sit two names next to each other. */
   .slots { flex-direction:column; }
   .chip, .slot-empty { flex:0 0 auto; width:100%; }
+  /* Compact exists to fit several names on one line. Here every name already
+     owns a line, so shrinking them buys no rows — it only pushes the touch
+     target under the 44px minimum. Full size, and the actions come back inside
+     the chip where a finger can reach them. */
+  table.rota.compact .chip { padding:7px var(--s2) 7px var(--s3); font-size:var(--t-sm); }
+  table.rota.compact .chip .acts { inset-inline-end:3px; box-shadow:none; border:0; }
+  table.rota.compact .chip .acts button { width:32px; height:32px; }
+  table.rota.compact .slot-empty,
+  table.rota.compact .slot-empty:not(.need) { min-height:40px; padding:8px var(--s3); font-size:var(--t-sm); }
+  table.rota.compact td.slotcell { padding:var(--s3) var(--s4); }
+  table.rota.compact td.daycell { padding:var(--s3) var(--s4); }
   table.rota tr td.slotcell:last-child { border-bottom:0; }
   table.rota td.slotcell::before {
     content:attr(data-label); display:block;
     font-size:var(--t-xs); font-weight:600; color:var(--muted);
     margin-block-end:var(--s2);
   }
+  /* There is no hover on a touch screen, so a hover-revealed control is simply
+     unreachable. At this width it stays visible, and at a size a finger can
+     actually hit. */
+  .cell-acts { opacity:1; pointer-events:auto; }
+  .cell-x { width:38px; height:38px; }
   table.rota td.away-cell { background:var(--sunk); }
 
   /* Stacked cards are a normal document flow — hand scrolling back to the
@@ -534,4 +660,48 @@ dialog footer { padding:var(--s4) var(--s5); border-top:1px solid var(--line);
 
   .card > header { gap:var(--s2); }
   label.f[style*="auto"] { margin-inline-start:0 !important; width:100%; }
+}
+
+/* ==========================================================================
+   Short viewports — the axis the rota actually runs out of.
+   Every responsive rule above answers "how wide is the screen". The rota is a
+   vertical list of days, so what limits it is height, and on a 1280x720 laptop
+   the chrome above the grid (top bar, KPIs, attention bar, card header) left
+   the grid 325px — three days, whether the range was a week or the month.
+   That is why switching to "כל החודש" looked like it did nothing: the extra
+   28 rows all landed below the fold.
+   Trading padding for rows here roughly doubles what a screen shows.
+   Scoped above 900px so the stacked card layout below keeps its breathing room.
+   ========================================================================== */
+@media screen and (min-width:901px) and (max-height:900px) {
+  .body { padding-block:var(--s3); }
+  .view { gap:var(--s3); }
+
+  /* KPI row: number and label on one line instead of stacked. */
+  .kpi { padding:var(--s2) var(--s3); display:flex; align-items:baseline; gap:var(--s2); }
+  .kpi .n { font-size:var(--t-lg); }
+  .kpi .l { margin-block-start:0; }
+
+  .attention .flag { padding:5px 11px; }
+  #view-rota > .card > header { padding-block:var(--s2); }
+
+  table.rota thead th { padding-block:var(--s2); }
+  table.rota td.daycell { padding-block:var(--s2); }
+  table.rota td.daycell .dnum { font-size:var(--t-base); }
+  table.rota td.daycell .dow { font-size:var(--t-xs); }
+  table.rota td.slotcell { padding:var(--s2); }
+  .chip { padding-block:4px; }
+  .slot-empty { min-height:32px; }
+  .slot-empty:not(.need) { min-height:26px; }
+}
+
+/* Shorter still (720p and netbooks): drop the day-of-week line and tighten
+   further. The date itself still carries the weekday via the weekend tint. */
+@media screen and (min-width:901px) and (max-height:760px) {
+  .body { padding-block:var(--s2); }
+  .view { gap:var(--s2); }
+  .kpi .n { font-size:var(--t-base); }
+  table.rota td.daycell { padding-block:6px; }
+  .chip { padding-block:3px; }
+  .slot-empty { min-height:28px; }
 }

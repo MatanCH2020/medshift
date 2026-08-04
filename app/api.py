@@ -89,6 +89,19 @@ class RequirementIn(BaseModel):
     required_seniors: int = 0
 
 
+class ShiftIn(BaseModel):
+    date_key: str
+    shift_type: str
+    required_doctors: int = 1
+    required_seniors: int = 0
+
+
+class ShiftTimesIn(BaseModel):
+    #: Both empty clears the override and the shift goes back to its type's hours.
+    start_time: str | None = None
+    end_time: str | None = None
+
+
 class SettingsIn(BaseModel):
     base_shifts_per_month: int
     max_consecutive_days: int
@@ -164,6 +177,13 @@ def get_month(month_key: str):
     year, month = (int(p) for p in month_key.split("-"))
     days = calendar.monthrange(year, month)[1]
 
+    # Holidays were only filled in by "build month", so simply looking at a
+    # month showed none of them — September 2026 came up blank despite holding
+    # Rosh Hashana, Yom Kippur and Sukkot. They are a property of the calendar,
+    # not of having pressed a button, so they are refreshed on read. It is a
+    # handful of rows against a local file.
+    store.refresh_holidays(month_key)
+
     shifts = store.list_shifts(month_key)
     assignments = store.list_assignments(month_key)
 
@@ -231,6 +251,9 @@ def _stats(month_key: str, assignments: list[dict]) -> list[dict]:
     t_weekend = _fair_share(weekends, active, True, ineligible_for(weekends))
 
     shift_meta = {s.id: s for s in problem.shifts}
+    # Per shift, not per type: a shift that was shortened for one day pays the
+    # shortened hours. Reading it off the type would quietly bill the full one.
+    hours_by_shift = {s["id"]: s["hours"] for s in store.list_shifts(month_key)}
     hours_by_type = {t["key"]: t["hours"] for t in store.list_shift_types()}
     counts: dict[str, dict] = {
         d.id: {"total": 0, "nights": 0, "weekends": 0, "hours": 0.0} for d in active
@@ -240,7 +263,9 @@ def _stats(month_key: str, assignments: list[dict]) -> list[dict]:
         if bucket is None:
             continue
         bucket["total"] += 1
-        bucket["hours"] += hours_by_type.get(a["shift_type"], 0.0)
+        bucket["hours"] += hours_by_shift.get(
+            a["shift_id"], hours_by_type.get(a["shift_type"], 0.0)
+        )
         if a["shift_type"] == "night":
             bucket["nights"] += 1
         meta = shift_meta.get(a["shift_id"])
@@ -275,11 +300,17 @@ def _stats(month_key: str, assignments: list[dict]) -> list[dict]:
 
 @app.post("/api/month/{month_key}/build")
 def build_month(month_key: str, payload: BuildIn):
-    created = store.build_month(month_key, payload.template)
+    # Rebuilding can now delete shifts — a shift set to 0 is removed — and
+    # deleting a shift takes its assignments with it. That is destructive, so it
+    # gets the same safety net as a solve rather than being the one operation
+    # the user cannot undo.
+    store.backup()
+    store.save_restore_point(month_key, "בניית חודש")
+    result = store.build_month(month_key, payload.template)
     # Holidays are what make a rota feel fair or unfair, so they are filled in
     # automatically rather than left as an optional step someone forgets.
     holidays = store.refresh_holidays(month_key)
-    return {"created": created, "holidays": holidays}
+    return {**result, "holidays": holidays}
 
 
 @app.post("/api/month/{month_key}/solve")
@@ -353,6 +384,17 @@ def remove(assignment_id: str):
     return {"ok": True}
 
 
+@app.delete("/api/shifts/{shift_id}")
+def remove_shift(shift_id: str):
+    """Cancel one shift on one day, with whoever was on it."""
+    shift = store.get_shift(shift_id)
+    if shift is None:
+        raise HTTPException(status_code=404, detail="המשמרת לא נמצאה")
+    store.save_restore_point(shift["month_key"], "ביטול משמרת")
+    store.delete_shift(shift_id)
+    return {"ok": True}
+
+
 @app.post("/api/assignments/{assignment_id}/lock")
 def lock(assignment_id: str, payload: LockIn):
     store.set_lock(assignment_id, payload.locked)
@@ -364,6 +406,30 @@ def requirement(shift_id: str, payload: RequirementIn):
     store.set_shift_requirement(
         shift_id, payload.required_doctors, payload.required_seniors
     )
+    return {"ok": True}
+
+
+@app.post("/api/shifts")
+def add_shift(payload: ShiftIn):
+    """Create a shift on a day — including putting back one that was cancelled."""
+    shift_id = store.create_shift(
+        payload.date_key, payload.shift_type,
+        payload.required_doctors, payload.required_seniors,
+    )
+    return {"id": shift_id}
+
+
+@app.post("/api/shifts/{shift_id}/times")
+def shift_times(shift_id: str, payload: ShiftTimesIn):
+    """Shorten or shift this one day's hours. Empty values restore the default."""
+    if store.get_shift(shift_id) is None:
+        raise HTTPException(status_code=404, detail="המשמרת לא נמצאה")
+    start, end = payload.start_time, payload.end_time
+    if bool(start) != bool(end):
+        raise HTTPException(status_code=400, detail="צריך למלא גם שעת התחלה וגם שעת סיום")
+    if start and start == end:
+        raise HTTPException(status_code=400, detail="שעת ההתחלה והסיום זהות")
+    store.set_shift_times(shift_id, start, end)
     return {"ok": True}
 
 
@@ -463,7 +529,13 @@ def make_backup():
 
 @app.get("/api/info")
 def info():
-    return {"data_dir": str(store.data_dir()), "db": str(store.db_path())}
+    from app import version
+
+    return {
+        "data_dir": str(store.data_dir()),
+        "db": str(store.db_path()),
+        "version": version(),
+    }
 
 
 # --------------------------------------------------------------------------

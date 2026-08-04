@@ -63,8 +63,8 @@ def main() -> None:
         store.add_unavailability(ids[idx], f"2026-08-{day:02d}", "", "אישי", False)
     store.add_unavailability(ids[5], "2026-08-15", "", "בקשה אישית", True)
 
-    created = store.build_month(MONTH, TEMPLATE)
-    print(f"נוצרו {len(ids)} רופאים ו-{created} משמרות לחודש {MONTH}.")
+    result = store.build_month(MONTH, TEMPLATE)
+    print(f"נוצרו {len(ids)} רופאים ו-{result['created']} משמרות לחודש {MONTH}.")
     print("הרץ: python run.py")
 
 

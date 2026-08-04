@@ -110,8 +110,29 @@ if ($fromRepo) {
 } else {
     if (-not (Test-Command git)) { Install-With-Winget 'Git.Git' 'Git' }
     if (Test-Path (Join-Path $InstallTo '.git')) {
-        Ok "Updating the existing install at $InstallTo"
-        git -C $InstallTo pull --ff-only | Out-Null
+        Say "`n==> Updating the existing install at $InstallTo" 'Cyan'
+        $before = (git -C $InstallTo rev-parse --short HEAD)
+        # The result used to be piped to Out-Null with no exit-code check, so a
+        # pull that failed - diverged history, a locally edited file, no network
+        # - printed nothing and the script went on to announce success. The user
+        # believed they had updated and were still on the old version. A failed
+        # update has to be louder than a successful one.
+        git -C $InstallTo pull --ff-only
+        if ($LASTEXITCODE -ne 0) {
+            Say ""
+            Say "    UPDATE FAILED - you are still on version $before." 'Red'
+            Say "    The files could not be updated. Most likely causes:" 'Yellow'
+            Say "      - no internet connection" 'Yellow'
+            Say "      - a file in the install folder was edited locally" 'Yellow'
+            Say "    Nothing was changed and your data is untouched." 'Yellow'
+            Say "    To force a clean update, delete this folder and run the" 'Yellow'
+            Say "    installer again - your data lives elsewhere and survives:" 'Yellow'
+            Say "      $InstallTo" 'DarkGray'
+            throw "git pull failed with exit code $LASTEXITCODE"
+        }
+        $after = (git -C $InstallTo rev-parse --short HEAD)
+        if ($before -eq $after) { Ok "Already up to date ($after)" }
+        else { Ok "Updated $before -> $after" }
     } else {
         New-Item -ItemType Directory -Force -Path (Split-Path $InstallTo) | Out-Null
         Ok "Downloading to $InstallTo"

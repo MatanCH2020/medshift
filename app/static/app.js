@@ -46,8 +46,18 @@ const VIEW_TITLES = {
 };
 const RULE_KIND_HE = { weekday: 'יום בשבוע', shift_type: 'סוג משמרת', holiday: 'חגים' };
 
+/** The month the app opens on.
+ *
+ * This was pinned to a literal, so the app kept opening on the same month
+ * forever — correct only for as long as that month lasted. A rota manager
+ * opens the tool to work on a month, and it should be the one they are in. */
+function currentMonthKey() {
+  const now = new Date();
+  return `${now.getFullYear()}-${pad(now.getMonth() + 1)}`;
+}
+
 const state = {
-  month: '2026-08', data: null, doctors: [], absence: [],
+  month: null, data: null, doctors: [], absence: [],
   dragging: null, scope: 'week', week: 0, filter: '',
 };
 
@@ -131,9 +141,12 @@ function unavailableSet() {
 
 /** Calendar weeks of the month, Sunday-start, clipped to the month.
  *
- * A month starting on a Saturday would otherwise open on a one-row "week",
- * which reads as a broken screen. Stubs shorter than three days are folded
- * into the neighbouring week instead. */
+ * Strictly Sunday to Saturday, so a week is never longer than seven days.
+ * Short stubs at either end used to be folded into the neighbouring week to
+ * avoid opening on a one-row screen — but that produced an eight-day "week",
+ * and a week that is not a week is worse than a short one. A month simply does
+ * not always start on a Sunday; the first and last rows are partial, the way
+ * they are on any wall calendar. */
 function monthWeeks() {
   const [y, m] = state.month.split('-').map(Number);
   const weeks = [];
@@ -146,15 +159,6 @@ function monthWeeks() {
     current.push(day);
   }
   if (current.length) weeks.push(current);
-
-  if (weeks.length > 1 && weeks[0].length < 3) {
-    weeks[1] = weeks[0].concat(weeks[1]);
-    weeks.shift();
-  }
-  if (weeks.length > 1 && weeks[weeks.length - 1].length < 3) {
-    const tail = weeks.pop();
-    weeks[weeks.length - 1] = weeks[weeks.length - 1].concat(tail);
-  }
   return weeks;
 }
 
@@ -178,11 +182,24 @@ function renderHeader() {
 
   const weeks = monthWeeks();
   const days = visibleDays();
+  // Spelling out how many days each option covers is what tells the manager
+  // the two options differ at all — the grid itself only ever shows the first
+  // few rows, so the difference is otherwise below the fold.
+  const weekDays = weeks[Math.min(state.week, weeks.length - 1)] || [];
+  $('#segWeekN').textContent = `· ${count(weekDays.length, 'יום אחד', 'ימים')}`;
+  $('#segMonthN').textContent = `· ${count(state.data.days, 'יום אחד', 'ימים')}`;
+  document.querySelectorAll('#scopeSeg button').forEach((b) =>
+    b.setAttribute('aria-pressed', String(b.dataset.scope === state.scope)));
+
   $('#weekNav').style.display = state.scope === 'week' ? 'flex' : 'none';
   if (days.length) {
+    // A month rarely starts on a Sunday, so the first and last rows are partial.
+    // "01–01/08" for a single day reads as a mistake; show the one date.
+    const range = days.length === 1
+      ? `${pad(days[0])}/${pad(m)}`
+      : `${pad(days[0])}–${pad(days[days.length - 1])}/${pad(m)}`;
     $('#weekLabel').innerHTML =
-      `שבוע ${state.week + 1} מתוך ${weeks.length} · ` +
-      `<span class="ltr">${pad(days[0])}–${pad(days[days.length - 1])}/${pad(m)}</span>`;
+      `שבוע ${state.week + 1} מתוך ${weeks.length} · <span class="ltr">${range}</span>`;
   }
   $('#btnPrevWeek').disabled = state.week === 0;
   $('#btnNextWeek').disabled = state.week >= weeks.length - 1;
@@ -194,20 +211,35 @@ function renderHeader() {
   sel.value = keep;
 }
 
+/** The numbers describe whatever the grid is currently showing.
+ *
+ * Month-wide figures under a week-scoped grid were the single most misleading
+ * thing on the screen: the manager read "43/93 staffed" while looking at seven
+ * days, and switching the scope changed nothing on screen — the grid grew
+ * below the fold and every number stayed put. Scoping them means the switch
+ * visibly reports on a different set of days, which is what it actually does. */
 function renderKpis() {
-  const d = state.data;
+  const days = new Set(visibleDays().map((day) => dateKey(day)));
+  const inScope = state.scope === 'month'
+    ? state.data.shifts
+    : state.data.shifts.filter((s) => days.has(s.date_key));
+  const absence = state.scope === 'month'
+    ? state.absence
+    : state.absence.filter((a) => days.has(a.date_key));
+
   // Counted per shift, not as a grand total: summing assignments against
   // summed requirements nets an under-staffed shift against an over-staffed
   // one and reports a perfect score while both are wrong.
-  const exact = d.shifts.filter((s) => !s.missing_doctors && !s.extra_doctors).length;
-  const off = d.shifts.length - exact;
-  const locked = d.shifts.reduce((a, s) => a + s.assignments.filter((x) => x.locked).length, 0);
+  const exact = inScope.filter((s) => !s.missing_doctors && !s.extra_doctors).length;
+  const off = inScope.length - exact;
+  const locked = inScope.reduce((a, s) => a + s.assignments.filter((x) => x.locked).length, 0);
+  const scopeWord = state.scope === 'month' ? 'בחודש' : 'בשבוע זה';
 
   const cards = [
-    [`${exact}/${d.shifts.length}`, 'משמרות מאוישות כנדרש', off ? 'bad' : 'good'],
+    [`${exact}/${inScope.length}`, `משמרות מאוישות כנדרש ${scopeWord}`, off ? 'bad' : 'good'],
     [activeDoctors().length, 'רופאים פעילים', ''],
-    [locked, 'שיבוצים נעולים', ''],
-    [state.absence.length, 'ימי היעדרות', ''],
+    [locked, `שיבוצים נעולים ${scopeWord}`, ''],
+    [absence.length, `ימי היעדרות ${scopeWord}`, ''],
   ];
   $('#kpis').innerHTML = cards
     .map(([n, l, cls]) => `<div class="kpi"><div class="n ${cls}">${n}</div><div class="l">${l}</div></div>`)
@@ -267,7 +299,7 @@ function jumpToShift(shiftId) {
   const day = Number(shift.date_key.slice(-2));
   if (state.scope === 'week') {
     const idx = monthWeeks().findIndex((w) => w.includes(day));
-    if (idx >= 0 && idx !== state.week) { state.week = idx; renderHeader(); renderRota(); }
+    if (idx >= 0 && idx !== state.week) { state.week = idx; renderHeader(); renderKpis(); renderRota(); }
   }
   const cell = document.querySelector(`[data-drop="${shiftId}"]`);
   if (!cell) return;
@@ -304,8 +336,16 @@ function renderRota() {
     counts[t.key] = pool.length ? Math.max(...pool.map((s) => s.required_doctors)) : 0;
   }
 
+  // A department that does not run a shift should not be looking at a column of
+  // dashes all month. The type still exists in settings — it just has nothing
+  // scheduled here. Before any month is built, show them all so the empty grid
+  // still explains its own shape.
+  const shown = state.data.shifts.length
+    ? TYPES.filter((t) => state.data.shifts.some((s) => s.shift_type === t.key))
+    : TYPES;
+
   let html = '<thead><tr><th class="corner">יום</th>';
-  for (const t of TYPES) {
+  for (const t of shown) {
     html += `<th><span class="th-main">${esc(t.label)}</span>
       עד ${counts[t.key]} רופאים · <span class="ltr">${span(t)}</span> · ${t.hours} ש׳</th>`;
   }
@@ -321,13 +361,19 @@ function renderRota() {
              <div class="dow">יום ${HEB_DOW_FULL[dow]}</div>
              ${hol ? `<div class="hol">${esc(hol.name)}</div>` : ''}</td>`;
 
-    for (const t of TYPES) {
+    for (const t of shown) {
       // data-label carries the column heading down into each cell, so the
       // narrow-width stacked layout can show it without a second render path.
       const label = `${t.label} · ${span(t)}`;
       const s = (byDate[key] || {})[t.key];
       if (!s) {
-        html += `<td class="slotcell s-${t.key}" data-label="${label}"><span style="color:var(--faint)">—</span></td>`;
+        // A day without this shift used to be a dash, which left a cancelled
+        // shift with no way back except rebuilding the whole month.
+        html += `<td class="slotcell s-${t.key}" data-label="${label}">
+          <button class="slot-empty add-shift" data-act="shift-add"
+                  data-date="${key}" data-type="${t.key}"
+                  title="הוסף משמרת ${esc(t.label)} ב-${pad(day)}/${pad(m)}">
+            ${icon('plus', 'icon-sm')} הוסף משמרת</button></td>`;
         continue;
       }
       const blocked = un[key] || new Set();
@@ -362,7 +408,21 @@ function renderRota() {
       if (s.missing_seniors > 0) notes.push('חסר רופא בכיר');
       if (s.extra_doctors > 0) notes.push(`עודף ${s.extra_doctors} מעל התקן`);
       const note = notes.length ? `<div class="cell-note">${notes.join(' · ')}</div>` : '';
-      html += `<td class="slotcell s-${t.key}" data-label="${label}" data-drop="${s.id}"><div class="slots">${slots}</div>${note}</td>`;
+      // Cancelling one shift on one day — the template only speaks in weekdays
+      // and weekends, so a single closed slot had no way to be expressed.
+      const when = `${esc(t.label)} ב-${pad(day)}/${pad(m)}`;
+      const acts = `<div class="cell-acts">
+        <button class="cell-x" data-act="shift-edit" data-sid="${s.id}"
+          title="שעות ואיוש — ${when}" aria-label="ערוך שעות ואיוש — ${when}">${icon('edit', 'icon-sm')}</button>
+        <button class="cell-x" data-act="shift-del" data-sid="${s.id}"
+          title="בטל את משמרת ${when}" aria-label="בטל את משמרת ${when}">${icon('x', 'icon-sm')}</button>
+      </div>`;
+      // Only shown when this day differs from the type, so the column heading
+      // stays the rule and the cell states the exception.
+      const timeBadge = s.custom_time
+        ? `<div class="cell-time" title="שעות מיוחדות ליום זה"><span class="ltr">${span(s)}</span> · ${s.hours} ש׳</div>`
+        : '';
+      html += `<td class="slotcell s-${t.key}" data-label="${label}" data-drop="${s.id}">${timeBadge}<div class="slots">${slots}</div>${note}${acts}</td>`;
     }
 
     const away = state.absence.filter((a) => a.date_key === key)
@@ -371,6 +431,11 @@ function renderRota() {
     html += `<td class="slotcell away-cell" data-label="נעדרים" style="min-width:160px">${away || '<span style="color:var(--faint)">—</span>'}</td></tr>`;
   }
 
+  // A week is a working surface — roomy names you drag between shifts. The
+  // whole month is an overview, and at a comfortable row height only three of
+  // its days fit on a laptop, which is why switching to it used to look like
+  // nothing happened. Compact trades the elbow room for the overview.
+  table.className = state.scope === 'month' ? 'rota compact' : 'rota';
   table.innerHTML = html + '</tbody>';
   wireRota();
 }
@@ -437,9 +502,115 @@ async function onRotaClick(e) {
       await loadAll();
     } else if (btn.dataset.act === 'add') {
       openPicker(btn, btn.dataset.sid, btn.dataset.date);
+    } else if (btn.dataset.act === 'shift-edit') {
+      openShiftDialog(btn.dataset.sid);
+    } else if (btn.dataset.act === 'shift-add') {
+      const [y, m] = state.month.split('-').map(Number);
+      const dow = new Date(y, m - 1, Number(btn.dataset.date.slice(-2))).getDay();
+      const cat = dow === 5 || dow === 6 ? 'weekend' : 'weekday';
+      // Match what the rest of the month asks for on days like this one.
+      const [docs, seniors] = (state.data.shifts.length && currentTemplate()[cat][btn.dataset.type])
+        || (DEFAULT_TEMPLATE[cat] || {})[btn.dataset.type] || [1, 0];
+      await api('/api/shifts', {
+        method: 'POST',
+        body: { date_key: btn.dataset.date, shift_type: btn.dataset.type,
+                required_doctors: docs || 1, required_seniors: seniors || 0 },
+      });
+      toast('המשמרת נוספה');
+      await loadAll();
+    } else if (btn.dataset.act === 'shift-del') {
+      const s = state.data.shifts.find((x) => x.id === btn.dataset.sid);
+      if (!s) return;
+      const type = TYPES.find((t) => t.key === s.shift_type);
+      const when = s.date_key.split('-').reverse().join('/');
+      const staffed = s.assignments.length
+        ? `\n\n${count(s.assignments.length, 'שיבוץ אחד יימחק', 'שיבוצים יימחקו')} יחד איתה.`
+        : '';
+      if (!confirm(`לבטל את משמרת ${type ? type.label : s.shift_type} בתאריך ${when}?${staffed}\n\nאפשר להחזיר בכפתור «בטל».`)) return;
+      await api(`/api/shifts/${btn.dataset.sid}`, { method: 'DELETE' });
+      toast('המשמרת בוטלה');
+      await loadAll();
     }
   } catch (err) { toast(err.message, true); }
 }
+
+// ---------------------------------------------------------------- one shift
+
+let editingShift = null;
+
+/** Hours and staffing for a single day's shift.
+ *
+ * Everything here was previously fixed for the whole month by the build
+ * template: a Friday that closes at 14:00, or a day that needs one extra pair
+ * of hands, had nowhere to be said. */
+function openShiftDialog(shiftId) {
+  const s = state.data.shifts.find((x) => x.id === shiftId);
+  if (!s) return;
+  editingShift = shiftId;
+  const type = TYPES.find((t) => t.key === s.shift_type);
+  const when = s.date_key.split('-').reverse().join('/');
+
+  $('#shHeader').textContent = `${type ? type.label : s.shift_type} · ${when}`;
+  $('#shStartWrap').innerHTML = timeField('shift_start', 'one', s.start_time);
+  $('#shEndWrap').innerHTML = timeField('shift_end', 'one', s.end_time);
+  $('#shDocs').value = s.required_doctors;
+  $('#shSeniors').value = s.required_seniors;
+  $('#shDefaultNote').textContent = type
+    ? `ברירת המחדל היא ${type.start_time}–${type.end_time}.`
+    : '';
+  $('#shReset').style.display = s.custom_time ? '' : 'none';
+  updateShiftLength();
+  $('#dlgShift').showModal();
+}
+
+/** Show the resulting length as it is typed — 08:00–14:00 being six hours is
+ *  the whole point of the change, so it should not need working out. */
+function updateShiftLength() {
+  const start = normalizeTime($('[data-tp="shift_start"]').value);
+  const end = normalizeTime($('[data-tp="shift_end"]').value);
+  if (!start || !end || start === end) { $('#shLen').textContent = ''; return; }
+  const [sh, sm] = start.split(':').map(Number);
+  const [eh, em] = end.split(':').map(Number);
+  let mins = (eh * 60 + em) - (sh * 60 + sm);
+  if (mins <= 0) mins += 24 * 60;               // a shift that crosses midnight
+  const hours = Math.round((mins / 60) * 100) / 100;
+  $('#shLen').textContent = `אורך המשמרת: ${hours} שעות`;
+}
+
+$('#dlgShift').addEventListener('input', updateShiftLength);
+
+$('#dlgShift').addEventListener('close', async () => {
+  const how = $('#dlgShift').returnValue;
+  const shiftId = editingShift;
+  if (!shiftId || how === 'cancel') return;
+  try {
+    if (how === 'reset') {
+      await api(`/api/shifts/${shiftId}/times`, { method: 'POST', body: { start_time: null, end_time: null } });
+      toast('השעות הוחזרו לברירת המחדל');
+    } else if (how === 'save') {
+      const start = normalizeTime($('[data-tp="shift_start"]').value);
+      const end = normalizeTime($('[data-tp="shift_end"]').value);
+      if (!start || !end) { toast('שעה לא תקינה. הפורמט הוא 24 שעות, למשל 14:00', true); return; }
+      const type = TYPES.find((t) => t.key === state.data.shifts.find((x) => x.id === shiftId).shift_type);
+      // Matching the type exactly is not an override — storing it as one would
+      // leave the badge showing on a shift that is not actually special.
+      const same = type && start === type.start_time && end === type.end_time;
+      await api(`/api/shifts/${shiftId}/times`, {
+        method: 'POST',
+        body: same ? { start_time: null, end_time: null } : { start_time: start, end_time: end },
+      });
+      await api(`/api/shifts/${shiftId}/requirement`, {
+        method: 'POST',
+        body: {
+          required_doctors: parseInt($('#shDocs').value, 10) || 0,
+          required_seniors: parseInt($('#shSeniors').value, 10) || 0,
+        },
+      });
+      toast('המשמרת עודכנה');
+    }
+    await loadAll();
+  } catch (err) { toast(err.message, true); }
+});
 
 // ---------------------------------------------------------------- picker
 
@@ -487,6 +658,24 @@ document.addEventListener('click', (e) => {
 });
 
 // ---------------------------------------------------------------- doctors
+
+/** Accept an Israeli number written any of the ways people actually type it,
+ *  and store one canonical form.
+ *
+ *  Typed freely, the same doctor ends up as 054-1234567, +972 54 123 4567 and
+ *  0541234567 in three different rows — and the WhatsApp link works for some of
+ *  them and not others. Normalising on the way in means everything downstream,
+ *  the wa.me link included, has exactly one shape to handle.
+ *  Returns null when the number is not a valid Israeli one. */
+function normalizeIsraeliPhone(raw) {
+  let d = String(raw ?? '').replace(/\D/g, '');
+  if (!d) return '';                          // optional field — blank is fine
+  if (d.startsWith('00972')) d = d.slice(5);
+  else if (d.startsWith('972')) d = d.slice(3);
+  if (!d.startsWith('0')) d = '0' + d;
+  // 05x/07x mobile and VoIP: 10 digits. Landline area codes 2,3,4,8,9: 9 digits.
+  return /^0(?:[57]\d{8}|[23489]\d{7})$/.test(d) ? d : null;
+}
 
 /** Israeli numbers are usually stored as 05x…; wa.me needs the country code
  *  and digits only. */
@@ -568,13 +757,16 @@ $('#dlgDoctor').addEventListener('close', async () => {
   if ($('#dlgDoctor').returnValue !== 'save') return;
   const name = $('#dName').value.trim();
   if (!name) { toast('חובה להזין שם', true); return; }
+  // The field carries a pattern, so an invalid number stops the dialog closing
+  // and never reaches here. This only canonicalises what the browser passed.
+  const phone = normalizeIsraeliPhone($('#dPhone').value) || '';
   const nights = $('#dNights').value;
   try {
     await api('/api/doctors', {
       method: 'POST',
       body: {
         id: editingId, name,
-        specialty: $('#dSpec').value, phone: $('#dPhone').value, email: $('#dEmail').value,
+        specialty: $('#dSpec').value, phone, email: $('#dEmail').value,
         seniority: $('#dSeniority').value,
         employment_pct: parseFloat($('#dPct').value),
         max_nights_per_month: nights === '' ? null : parseInt(nights, 10),
@@ -613,11 +805,19 @@ $('#btnAddAbsence').addEventListener('click', async () => {
   const doctorId = $('#abDoctor').value;
   const start = $('#abStart').value;
   if (!doctorId || !start) { toast('בחר רופא ותאריך התחלה', true); return; }
+  // The list below only ever shows the month on screen. Saving a date outside
+  // it and reporting success leaves the user looking at an empty table.
+  const end = $('#abEnd').value || start;
+  if (!start.startsWith(state.month) || !end.startsWith(state.month)) {
+    toast(`התאריכים חייבים להיות בתוך ${$('#monthLabel').textContent}. החלף חודש למעלה כדי להזין היעדרות בחודש אחר.`, true);
+    return;
+  }
+  if (end < start) { toast('תאריך הסיום מוקדם מתאריך ההתחלה', true); return; }
   try {
     const r = await api('/api/unavailability', {
       method: 'POST',
       body: {
-        doctor_id: doctorId, start, end: $('#abEnd').value || start,
+        doctor_id: doctorId, start, end,
         reason: $('#abReason').value, soft: $('#abSoft').value === '1',
       },
     });
@@ -790,6 +990,171 @@ $('#btnBackup').addEventListener('click', async () => {
   } catch (err) { toast(err.message, true); }
 });
 
+// ---------------------------------------------------------------- sharing
+
+/** One doctor's shifts this month, in date order. */
+function doctorShifts(doctorId) {
+  const [y, m] = state.month.split('-').map(Number);
+  return state.data.shifts
+    .filter((s) => s.assignments.some((a) => a.doctor_id === doctorId))
+    .map((s) => {
+      const day = Number(s.date_key.slice(-2));
+      const type = TYPES.find((t) => t.key === s.shift_type);
+      return {
+        day,
+        dow: HEB_DOW[new Date(y, m - 1, day).getDay()],
+        date: `${pad(day)}/${pad(m)}`,
+        label: type ? type.label : s.shift_type,
+        span: span(s),
+        hours: s.hours ?? (type ? type.hours : 0),
+        holiday: (state.data.holidays || {})[s.date_key],
+      };
+    })
+    .sort((a, b) => a.day - b.day);
+}
+
+const monthTitle = () => $('#monthLabel').textContent;
+
+/** A message the doctor can read on a phone without opening anything.
+ *
+ * Plain lines, no table: WhatsApp collapses runs of spaces, so anything that
+ * relies on alignment arrives as a jumble. */
+function personalMessage(doc) {
+  const rows = doctorShifts(doc.id);
+  if (!rows.length) return `שלום ${doc.name},\nאין לך משמרות משובצות ב${monthTitle()}.`;
+  const hours = Math.round(rows.reduce((a, r) => a + r.hours, 0) * 10) / 10;
+  const lines = rows.map((r) =>
+    `${r.dow} ${r.date} · ${r.label} ${r.span}${r.holiday ? ` (${r.holiday.name})` : ''}`);
+  return [
+    `שלום ${doc.name},`,
+    `להלן סידור העבודה שלך — ${monthTitle()}:`,
+    '',
+    ...lines,
+    '',
+    `סה״כ ${count(rows.length, 'משמרת אחת', 'משמרות')} · ${hours} שעות`,
+  ].join('\n');
+}
+
+/** The whole month, grouped by day, for a team group chat. */
+function fullRotaMessage() {
+  const [y, m] = state.month.split('-').map(Number);
+  const docName = Object.fromEntries(state.doctors.map((d) => [d.id, d.name]));
+  const byDate = shiftsByDate();
+  const out = [`לוח תורנויות · ${monthTitle()}`, ''];
+
+  for (let day = 1; day <= state.data.days; day++) {
+    const key = dateKey(day);
+    const onDay = byDate[key];
+    if (!onDay) continue;
+    const hol = (state.data.holidays || {})[key];
+    const head = `${HEB_DOW[new Date(y, m - 1, day).getDay()]} ${pad(day)}/${pad(m)}`;
+    const lines = [];
+    for (const t of TYPES) {
+      const s = onDay[t.key];
+      if (!s) continue;
+      const names = s.assignments.map((a) => docName[a.doctor_id] || '—');
+      const gap = s.missing_doctors ? ` (חסרים ${s.missing_doctors})` : '';
+      lines.push(`${t.label}: ${names.length ? names.join(', ') : '—'}${gap}`);
+    }
+    if (!lines.length) continue;
+    out.push(`*${head}*${hol ? ` — ${hol.name}` : ''}`, ...lines, '');
+  }
+  return out.join('\n').trim();
+}
+
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch (_) {
+    // Clipboard access can be refused; a selected textarea still lets the user
+    // press Ctrl+C rather than being told to retype the month by hand.
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;inset-block-start:-1000px';
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch (_) {}
+    ta.remove();
+    return ok;
+  }
+}
+
+const waLink = (number, text) =>
+  `https://wa.me/${number || ''}?text=${encodeURIComponent(text)}`;
+
+/** Hand a message to WhatsApp, or fall back to the clipboard.
+ *
+ * The text rides in the URL, and Hebrew costs six characters per letter once
+ * percent-encoded — a full month reaches five figures and WhatsApp silently
+ * truncates it. A rota that arrives cut in half is worse than one the manager
+ * pastes in themselves, so past a safe size this copies instead and says so. */
+const WA_URL_LIMIT = 4000;
+
+async function sendToWhatsApp(number, text, what) {
+  const url = waLink(number, text);
+  if (url.length <= WA_URL_LIMIT) {
+    window.open(url, '_blank', 'noopener');
+    return;
+  }
+  const ok = await copyText(text);
+  toast(ok
+    ? `${what} ארוך מדי לשליחה ישירה — הועתק. פתח את וואטסאפ והדבק.`
+    : `${what} ארוך מדי לשליחה, וההעתקה נכשלה. נסה «העתק» ידנית.`, !ok);
+}
+
+function renderShare() {
+  $('#shareHeader').textContent = `שיתוף הסידור · ${monthTitle()}`;
+  const rows = activeDoctors().map((d) => {
+    const shifts = doctorShifts(d.id);
+    const wa = waNumber(d.phone);
+    const action = !shifts.length
+      ? '<span style="color:var(--faint)">אין משמרות</span>'
+      : wa
+        ? `<button type="button" class="btn sm" data-wa="${d.id}">
+             ${icon('whatsapp', 'icon-sm')} שלח</button>`
+        : '<span style="color:var(--faint)" title="הוסף טלפון במסך «רופאים»">חסר טלפון</span>';
+    return `<tr>
+      <td>${esc(d.name)}</td>
+      <td class="num">${shifts.length}</td>
+      <td style="text-align:end;white-space:nowrap">
+        ${shifts.length ? `<button type="button" class="btn ghost sm" data-copy="${d.id}">העתק</button>` : ''}
+        ${action}</td>
+    </tr>`;
+  }).join('');
+  $('#shareTable').innerHTML = `
+    <thead><tr><th>רופא</th><th class="num">משמרות</th><th></th></tr></thead>
+    <tbody>${rows || '<tr><td colspan="3" class="empty">אין רופאים פעילים.</td></tr>'}</tbody>`;
+}
+
+$('#btnShare').addEventListener('click', () => { renderShare(); $('#dlgShare').showModal(); });
+
+$('#shareTable').addEventListener('click', async (e) => {
+  const send = e.target.closest('[data-wa]');
+  const copy = e.target.closest('[data-copy]');
+  const id = send?.dataset.wa || copy?.dataset.copy;
+  const doc = id && state.doctors.find((d) => d.id === id);
+  if (!doc) return;
+  if (send) {
+    await sendToWhatsApp(waNumber(doc.phone), personalMessage(doc), `הסידור של ${doc.name}`);
+  } else {
+    const ok = await copyText(personalMessage(doc));
+    toast(ok ? `הסידור של ${doc.name} הועתק` : 'ההעתקה נכשלה', !ok);
+  }
+});
+
+$('#btnCopyAll').addEventListener('click', async () => {
+  const ok = await copyText(fullRotaMessage());
+  toast(ok ? 'הסידור המלא הועתק — הדבק בקבוצה' : 'ההעתקה נכשלה', !ok);
+});
+
+$('#btnWaAll').addEventListener('click', async () => {
+  // No number: WhatsApp opens its own picker so the manager chooses the group.
+  // A whole month usually exceeds the URL budget, so this normally copies.
+  await sendToWhatsApp('', fullRotaMessage(), 'הסידור המלא');
+});
+
 // ---------------------------------------------------------------- month ops
 
 const DEFAULT_TEMPLATE = {
@@ -797,16 +1162,43 @@ const DEFAULT_TEMPLATE = {
   weekend: { morning: [2, 1], evening: [2, 1], night: [2, 1] },
 };
 
+/** What the month currently asks for, per day category and shift type.
+ *
+ * The dialog used to open on the built-in defaults every time, so a manager who
+ * had tuned the month and came back to change one number silently reset all the
+ * others the moment they pressed the button. Reading the existing shifts back
+ * means the form opens showing the truth, and zero means "we do not run this". */
+function currentTemplate() {
+  const [y, m] = state.month.split('-').map(Number);
+  const out = { weekday: {}, weekend: {} };
+  for (const s of state.data.shifts) {
+    const dow = new Date(y, m - 1, Number(s.date_key.slice(-2))).getDay();
+    const cat = dow === 5 || dow === 6 ? 'weekend' : 'weekday';
+    const cur = out[cat][s.shift_type];
+    if (!cur || s.required_doctors > cur[0]) {
+      out[cat][s.shift_type] = [s.required_doctors, s.required_seniors];
+    }
+  }
+  return out;
+}
+
 function renderTemplateTable() {
+  const built = state.data.shifts.length ? currentTemplate() : null;
+  const valueFor = (cat, key) =>
+    (built && built[cat][key]) || (DEFAULT_TEMPLATE[cat] || {})[key] || [0, 0];
+
   const rows = [['weekday', 'ימי חול (א׳–ה׳)'], ['weekend', 'סוף שבוע (ו׳–ש׳)']].map(([key, label]) =>
-    TYPES.map((t, i) => `<tr>
-        ${i === 0 ? `<td rowspan="3" style="vertical-align:middle;font-weight:650">${label}</td>` : ''}
-        <td>${t.label}</td>
+    TYPES.map((t, i) => {
+      const [docs, seniors] = valueFor(key, t.key);
+      return `<tr>
+        ${i === 0 ? `<td rowspan="${TYPES.length}" style="vertical-align:middle;font-weight:650">${label}</td>` : ''}
+        <td>${esc(t.label)}</td>
         <td class="num"><input type="number" min="0" max="12" style="width:78px"
-            id="tpl-${key}-${t.key}-d" value="${DEFAULT_TEMPLATE[key][t.key][0]}"></td>
+            id="tpl-${key}-${t.key}-d" value="${docs}"></td>
         <td class="num"><input type="number" min="0" max="12" style="width:78px"
-            id="tpl-${key}-${t.key}-s" value="${DEFAULT_TEMPLATE[key][t.key][1]}"></td>
-      </tr>`).join('')).join('');
+            id="tpl-${key}-${t.key}-s" value="${seniors}"></td>
+      </tr>`;
+    }).join('')).join('');
   $('#tplTable').innerHTML = `
     <thead><tr><th></th><th>משמרת</th><th class="num">רופאים</th><th class="num">מתוכם בכירים</th></tr></thead>
     <tbody>${rows}</tbody>`;
@@ -825,9 +1217,24 @@ $('#dlgBuild').addEventListener('close', async () => {
       };
     }
   }
+  // Zero now deletes, and deleting a shift takes its assignments with it.
+  // The count is stated before it happens, not reported afterwards.
+  const doomed = state.data.shifts.filter((s) => {
+    const [y, m] = state.month.split('-').map(Number);
+    const dow = new Date(y, m - 1, Number(s.date_key.slice(-2))).getDay();
+    const cat = dow === 5 || dow === 6 ? 'weekend' : 'weekday';
+    return (template[cat][s.shift_type]?.required_doctors ?? 0) <= 0;
+  });
+  if (doomed.length) {
+    const staffed = doomed.reduce((a, s) => a + s.assignments.length, 0);
+    const detail = staffed
+      ? `\n\n${staffed} שיבוצים קיימים יימחקו יחד איתן. אפשר לבטל אחר כך בכפתור «בטל».`
+      : '';
+    if (!confirm(`${doomed.length} משמרות קיימות יוסרו מהחודש כי הוגדרו 0 רופאים.${detail}`)) return;
+  }
   try {
     const r = await api(`/api/month/${state.month}/build`, { method: 'POST', body: { template } });
-    toast(`נוצרו ${r.created} משמרות`);
+    toast(r.removed ? `נוצרו ${r.created} משמרות · הוסרו ${r.removed}` : `נוצרו ${r.created} משמרות`);
     await loadAll();
   } catch (err) { toast(err.message, true); }
 });
@@ -881,30 +1288,63 @@ $('#btnClear').addEventListener('click', async () => {
 
 // ---------------------------------------------------------------- view controls
 
+/** Redraw everything the visible range feeds, and put the grid back at the top.
+ *  Leaving it mid-scroll after a range change strands the user on a day that
+ *  may no longer be in view. */
+function rerenderScope() {
+  renderHeader();
+  renderKpis();
+  renderRota();
+  const wrap = document.querySelector('#view-rota .grid-wrap');
+  if (wrap) wrap.scrollTop = 0;
+}
+
 $('#scopeSeg').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-scope]');
-  if (!btn) return;
+  if (!btn || btn.dataset.scope === state.scope) return;
   state.scope = btn.dataset.scope;
   document.querySelectorAll('#scopeSeg button').forEach((b) => b.classList.toggle('on', b === btn));
-  renderHeader();
-  renderRota();
+  rerenderScope();
 });
 
 $('#btnPrevWeek').addEventListener('click', () => {
-  if (state.week > 0) { state.week--; renderHeader(); renderRota(); }
+  if (state.week > 0) { state.week--; rerenderScope(); }
 });
 $('#btnNextWeek').addEventListener('click', () => {
-  if (state.week < monthWeeks().length - 1) { state.week++; renderHeader(); renderRota(); }
+  if (state.week < monthWeeks().length - 1) { state.week++; rerenderScope(); }
 });
 $('#docFilter').addEventListener('change', (e) => { state.filter = e.target.value; renderRota(); });
 
-$('#month').addEventListener('change', async (e) => {
-  state.month = e.target.value;
+/** Absence is entered against the month on screen, so the date fields are
+ *  bounded by it. Previously only `min` was set, and only when the month
+ *  changed — so on first load the fields were unbounded and a date outside the
+ *  month was accepted, acknowledged with a success toast, and then never shown
+ *  anywhere, because the list only renders the current month. */
+function syncAbsenceBounds() {
+  const [y, m] = state.month.split('-').map(Number);
+  const last = new Date(y, m, 0).getDate();
+  $('#abStart').min = $('#abEnd').min = `${state.month}-01`;
+  $('#abStart').max = $('#abEnd').max = `${state.month}-${pad(last)}`;
+}
+
+async function goToMonth(monthKey) {
+  state.month = monthKey;
   state.week = 0;
-  const [y, m] = state.month.split('-');
-  $('#abStart').min = $('#abEnd').min = `${y}-${m}-01`;
+  $('#month').value = monthKey;
+  syncAbsenceBounds();
   try { await loadAll(); } catch (err) { toast(err.message, true); }
-});
+}
+
+/** Step a whole month, letting Date carry the year over at the boundaries. */
+function stepMonth(delta) {
+  const [y, m] = state.month.split('-').map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  return goToMonth(`${d.getFullYear()}-${pad(d.getMonth() + 1)}`);
+}
+
+$('#btnPrevMonth').addEventListener('click', () => stepMonth(-1));
+$('#btnNextMonth').addEventListener('click', () => stepMonth(1));
+$('#month').addEventListener('change', (e) => goToMonth(e.target.value));
 
 $('#nav').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-view]');
@@ -913,7 +1353,7 @@ $('#nav').addEventListener('click', (e) => {
   document.querySelectorAll('.view').forEach((v) => v.classList.toggle('on', v.id === 'view-' + btn.dataset.view));
   $('#viewTitle').textContent = VIEW_TITLES[btn.dataset.view];
   const showMonthTools = btn.dataset.view === 'rota' || btn.dataset.view === 'fair';
-  ['#btnBuild', '#btnSolve', '#btnClear', '#month'].forEach((s) => {
+  ['#btnBuild', '#btnSolve', '#btnClear', '#btnShare', '#monthNav'].forEach((s) => {
     $(s).style.display = showMonthTools ? '' : 'none';
   });
   // Only the rota hands its vertical scrolling to the grid; the other views
@@ -924,11 +1364,17 @@ $('#nav').addEventListener('click', (e) => {
 // ---------------------------------------------------------------- boot
 
 (async function boot() {
+  state.month = currentMonthKey();
   $('#month').value = state.month;
+  syncAbsenceBounds();
   document.querySelector('.body').classList.add('grid-mode');
   try {
     const info = await api('/api/info');
-    $('#dbinfo').textContent = info.data_dir;
+    // The version is what answers "did the update land?" — on a support call
+    // there is otherwise nothing to ask the user to read out.
+    $('#dbinfo').innerHTML =
+      `<div class="ver">MedShift <span class="ltr">${esc(info.version || '—')}</span></div>` +
+      `<div>${esc(info.data_dir)}</div>`;
     await loadAll();
   } catch (err) {
     toast('שגיאה בטעינה: ' + err.message, true);

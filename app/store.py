@@ -190,9 +190,29 @@ def connect():
         conn.close()
 
 
+#: Columns added after the first release. CREATE TABLE IF NOT EXISTS does
+#: nothing to a table that already exists, so an installed copy would keep the
+#: old shape and every query naming a new column would fail. Each entry is
+#: applied only when the column is genuinely absent, so this is safe to re-run.
+_ADDED_COLUMNS = [
+    # A single day's shift can run shorter than its type says — a Friday
+    # morning that stops at 14:00. NULL means "inherit from the shift type".
+    ("shifts", "start_time", "TEXT"),
+    ("shifts", "end_time", "TEXT"),
+]
+
+
+def _migrate(conn) -> None:
+    for table, column, decl in _ADDED_COLUMNS:
+        existing = {r["name"] for r in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {decl}")
+
+
 def init() -> None:
     with connect() as conn:
         conn.executescript(SCHEMA)
+        _migrate(conn)
         for key, value in DEFAULT_SETTINGS.items():
             conn.execute(
                 "INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (key, value)
@@ -227,6 +247,9 @@ def log(conn, action: str, detail: str = "") -> None:
 
 # Holidays that carry a real rota burden. Eves matter as much as the day
 # itself — nobody wants to be handed erev Yom Kippur two years running.
+#: Names exactly as pyluach spells them. "Chanukah" was spelled with a trailing
+#: h here while pyluach returns "Chanuka", so eight days a year were silently
+#: dropped — the lookup missed and the day was skipped without complaint.
 _TRACKED = {
     "Rosh Hashana": "ראש השנה",
     "Yom Kippur": "יום כיפור",
@@ -235,14 +258,62 @@ _TRACKED = {
     "Simchas Torah": "שמחת תורה",
     "Pesach": "פסח",
     "Shavuos": "שבועות",
-    "Chanukah": "חנוכה",
+    "Chanuka": "חנוכה",
     "Purim": "פורים",
 }
-_NATIONAL = {
-    "Yom Haatzmaut": "יום העצמאות",
-    "Yom Hazikaron": "יום הזיכרון",
-    "Yom Hashoah": "יום השואה",
-}
+
+
+def _national_days(year: int) -> dict[str, str]:
+    """Yom HaShoah, Yom HaZikaron and Yom HaAtzmaut for a Gregorian year.
+
+    pyluach does not know these — they are modern civil days, not festivals of
+    the Hebrew calendar — so the previous lookup table for them never matched
+    anything and they simply never appeared. For an Israeli rota they are among
+    the most important days of the year, so they are derived here.
+
+    They also move, to avoid a memorial day running into Shabbat, and the
+    postponement is the whole reason this cannot be a fixed date.
+    """
+    from pyluach import dates as _hd
+
+    out: dict[str, str] = {}
+    # A Gregorian year spans two Hebrew years; both can contribute.
+    for heb_year in (year + 3760, year + 3761):
+        try:
+            # 5 Iyar, and Yom HaZikaron the day before it.
+            atzmaut = _hd.HebrewDate(heb_year, 2, 5)
+            # weekday(): 1 = Sunday … 7 = Shabbat
+            dow = atzmaut.weekday()
+            if dow == 6:      # Friday   -> brought back to Thursday
+                atzmaut -= 1
+            elif dow == 7:    # Shabbat  -> brought back to Thursday
+                atzmaut -= 2
+            elif dow == 2:    # Monday   -> pushed to Tuesday
+                atzmaut += 1
+            zikaron = atzmaut - 1
+
+            # 27 Nisan, moved off Friday and off Sunday.
+            shoah = _hd.HebrewDate(heb_year, 1, 27)
+            dow = shoah.weekday()
+            if dow == 6:      # Friday   -> Thursday
+                shoah -= 1
+            elif dow == 1:    # Sunday   -> Monday
+                shoah += 1
+
+            jerusalem = _hd.HebrewDate(heb_year, 2, 28)
+        except ValueError:
+            continue
+
+        for heb_date, label in (
+            (shoah, "יום השואה"),
+            (zikaron, "יום הזיכרון"),
+            (atzmaut, "יום העצמאות"),
+            (jerusalem, "יום ירושלים"),
+        ):
+            greg = heb_date.to_pydate()
+            if greg.year == year:
+                out[greg.isoformat()] = label
+    return out
 
 
 def refresh_holidays(month_key: str) -> int:
@@ -252,20 +323,29 @@ def refresh_holidays(month_key: str) -> int:
     year, month = (int(p) for p in month_key.split("-"))
     days = calendar_days(year, month)
 
+    national = _national_days(year)
+
     found: dict[str, tuple[str, int]] = {}
     for day in range(1, days + 1):
         greg = date(year, month, day)
         heb = _hd.HebrewDate.from_pydate(greg)
-        raw = heb.holiday(hebrew=False, prefix_day=False)
-        if not raw:
-            continue
-        label = _TRACKED.get(raw) or _NATIONAL.get(raw)
+        # israel=True, or the diaspora-only days land on the board: the eighth
+        # day of Pesach and the second day of Shavuot are ordinary working days
+        # here, and marking them closed the department for nothing.
+        raw = heb.holiday(israel=True, hebrew=False, prefix_day=False)
+        label = _TRACKED.get(raw) if raw else None
         if not label:
             continue
         found[greg.isoformat()] = (label, 0)
         eve = greg - timedelta(days=1)
         if eve.month == month and eve.isoformat() not in found:
             found[eve.isoformat()] = (f"ערב {label}", 1)
+
+    # The civil memorial and independence days, which the Hebrew calendar
+    # library does not carry. They do not take an eve.
+    for date_key, label in national.items():
+        if date_key[:7] == month_key:
+            found[date_key] = (label, 0)
 
     with connect() as conn:
         conn.execute(
@@ -506,12 +586,63 @@ def delete_unavailability(row_id: str) -> None:
 
 
 def list_shifts(month_key: str) -> list[dict]:
+    """Shifts with their effective hours already resolved.
+
+    A shift may override its type's times for one day, so everything that reads
+    a shift — the grid, the payroll hours, the CSV — has to agree on which times
+    apply. Resolving it here means no caller has to remember the fallback.
+    """
+    types = {t["key"]: t for t in list_shift_types()}
     with connect() as conn:
         rows = conn.execute(
             "SELECT * FROM shifts WHERE month_key = ? ORDER BY date_key, shift_type",
             (month_key,),
         ).fetchall()
-    return [dict(r) for r in rows]
+
+    out = []
+    for r in rows:
+        s = dict(r)
+        base = types.get(s["shift_type"], {})
+        s["custom_time"] = bool(s.get("start_time") and s.get("end_time"))
+        s["start_time"] = s.get("start_time") or base.get("start_time", "08:00")
+        s["end_time"] = s.get("end_time") or base.get("end_time", "16:00")
+        s["hours"] = shift_duration_hours(s["start_time"], s["end_time"])
+        out.append(s)
+    return out
+
+
+def create_shift(date_key: str, shift_type: str, required: int, seniors: int) -> str:
+    """Put a shift back on a day, or add one the template never created."""
+    month_key = date_key[:7]
+    with connect() as conn:
+        row = conn.execute(
+            "SELECT id FROM shifts WHERE date_key = ? AND shift_type = ?",
+            (date_key, shift_type),
+        ).fetchone()
+        if row:
+            return row["id"]
+        shift_id = new_id()
+        conn.execute(
+            """INSERT INTO shifts
+               (id, date_key, month_key, shift_type, required_doctors,
+                required_seniors, is_holiday)
+               VALUES (?,?,?,?,?,?,
+                       (SELECT COUNT(*) FROM holidays h WHERE h.date_key = ?) > 0)""",
+            (shift_id, date_key, month_key, shift_type,
+             max(0, required), max(0, seniors), date_key),
+        )
+        log(conn, "shift.create", f"{date_key} {shift_type}")
+    return shift_id
+
+
+def set_shift_times(shift_id: str, start: str | None, end: str | None) -> None:
+    """Override this one shift's hours, or clear back to the type's default."""
+    with connect() as conn:
+        conn.execute(
+            "UPDATE shifts SET start_time = ?, end_time = ? WHERE id = ?",
+            (start or None, end or None, shift_id),
+        )
+        log(conn, "shift.times", f"{shift_id}: {start or '-'}–{end or '-'}")
 
 
 def list_assignments(month_key: str) -> list[dict]:
@@ -528,21 +659,36 @@ def list_assignments(month_key: str) -> list[dict]:
     return [dict(r) for r in rows]
 
 
-def build_month(month_key: str, template: dict) -> int:
+def build_month(month_key: str, template: dict) -> dict:
     """Create the month's shifts from a weekly pattern.
 
     Typing 90 shifts by hand is how a scheduling tool loses its user on day one.
+
+    Zero in the template means "this department does not run that shift", so the
+    shift is removed rather than skipped. Skipping it — which is what this did
+    before — made turning a shift off impossible once the month had been built:
+    the row was already there, nothing deleted it, and the night shift the user
+    had just set to 0 stayed on the board. Assignments cascade with the shift,
+    which is why the caller takes a restore point first.
     """
     year, month = (int(p) for p in month_key.split("-"))
+    known = [t["key"] for t in list_shift_types()]
     day = date(year, month, 1)
     created = 0
+    removed = 0
     with connect() as conn:
         while day.month == month:
             weekend = day.weekday() in (4, 5)
-            key = "weekend" if weekend else "weekday"
-            for shift_type, spec in template.get(key, {}).items():
+            spec_for_day = template.get("weekend" if weekend else "weekday", {})
+            for shift_type in known:
+                spec = spec_for_day.get(shift_type) or {}
                 required = int(spec.get("required_doctors", 0))
                 if required <= 0:
+                    cur = conn.execute(
+                        "DELETE FROM shifts WHERE date_key = ? AND shift_type = ?",
+                        (day.isoformat(), shift_type),
+                    )
+                    removed += cur.rowcount
                     continue
                 conn.execute(
                     """INSERT INTO shifts
@@ -563,23 +709,38 @@ def build_month(month_key: str, template: dict) -> int:
                 )
                 created += 1
             day += timedelta(days=1)
-        log(conn, "month.build", month_key)
-    return created
+        log(conn, "month.build", f"{month_key}: +{created} -{removed}")
+    return {"created": created, "removed": removed}
 
 
 def save_restore_point(month_key: str, action: str) -> None:
-    """Freeze the month so the next click can be taken back."""
+    """Freeze the month so the next click can be taken back.
+
+    The shifts are captured alongside the assignments because rebuilding a month
+    can now delete a shift — and an assignment restored on its own would point
+    at a shift that no longer exists, which the foreign key rejects outright.
+    Undo has to put the board back, not just the names on it.
+    """
     import json
 
     with connect() as conn:
+        shifts = conn.execute(
+            """SELECT id, date_key, shift_type, required_doctors, required_seniors,
+                      is_holiday FROM shifts WHERE month_key = ?""",
+            (month_key,),
+        ).fetchall()
         rows = conn.execute(
             "SELECT shift_id, doctor_id, locked, by_algo FROM assignments WHERE month_key = ?",
             (month_key,),
         ).fetchall()
+        payload = {
+            "shifts": [dict(s) for s in shifts],
+            "assignments": [dict(r) for r in rows],
+        }
         conn.execute(
             "INSERT INTO restore_points (at, month_key, action, payload) VALUES (?,?,?,?)",
             (now_il().isoformat(timespec="seconds"), month_key, action,
-             json.dumps([dict(r) for r in rows])),
+             json.dumps(payload)),
         )
         conn.execute(
             """DELETE FROM restore_points WHERE month_key = ? AND id NOT IN
@@ -608,8 +769,33 @@ def undo_last(month_key: str) -> str | None:
         ).fetchone()
         if row is None:
             return None
+        data = json.loads(row["payload"])
+        # Restore points written before a rebuild could delete shifts are a bare
+        # list of assignments. Those still restore, they just cannot put shifts
+        # back — there is nothing recorded to put back.
+        if isinstance(data, list):
+            data = {"shifts": None, "assignments": data}
+
         conn.execute("DELETE FROM assignments WHERE month_key = ?", (month_key,))
-        for item in json.loads(row["payload"]):
+        if data.get("shifts") is not None:
+            # Re-created with their original ids, so the assignments below still
+            # point at the right rows.
+            conn.execute("DELETE FROM shifts WHERE month_key = ?", (month_key,))
+            for s in data["shifts"]:
+                conn.execute(
+                    """INSERT INTO shifts
+                       (id, date_key, month_key, shift_type, required_doctors,
+                        required_seniors, is_holiday)
+                       VALUES (?,?,?,?,?,?,?)""",
+                    (s["id"], s["date_key"], month_key, s["shift_type"],
+                     s["required_doctors"], s["required_seniors"], s["is_holiday"]),
+                )
+
+        live = {r["id"] for r in conn.execute(
+            "SELECT id FROM shifts WHERE month_key = ?", (month_key,))}
+        for item in data["assignments"]:
+            if item["shift_id"] not in live:
+                continue          # legacy payload: the shift is simply gone
             conn.execute(
                 """INSERT OR IGNORE INTO assignments
                    (id, shift_id, doctor_id, month_key, locked, by_algo)
@@ -728,6 +914,24 @@ def set_lock(assignment_id: str, locked: bool) -> None:
             "UPDATE assignments SET locked = ? WHERE id = ?",
             (1 if locked else 0, assignment_id),
         )
+
+
+def get_shift(shift_id: str) -> dict | None:
+    with connect() as conn:
+        row = conn.execute("SELECT * FROM shifts WHERE id = ?", (shift_id,)).fetchone()
+    return dict(row) if row else None
+
+
+def delete_shift(shift_id: str) -> None:
+    """Drop a single shift — a department that is not running that slot today.
+
+    The build template can only speak in weekdays and weekends, so one-off
+    closures (a holiday, a maintenance day, a quiet Friday) had no expression at
+    all. Assignments cascade, which is why the caller takes a restore point.
+    """
+    with connect() as conn:
+        conn.execute("DELETE FROM shifts WHERE id = ?", (shift_id,))
+        log(conn, "shift.delete", shift_id)
 
 
 def set_shift_requirement(shift_id: str, required: int, seniors: int) -> None:
